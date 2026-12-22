@@ -1,0 +1,232 @@
+.section,
+.closing-cta,
+footer {
+  border-top: 1px solid var(--color-border);
+}
+.section,
+.closing-cta {
+  padding-block: clamp(72px, 7.5vw, 120px);
+}
+.modes-heading,
+.foot-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.modes-heading h2,
+.how h2 {
+  max-width: 15em;
+}
+.modes-heading p {
+  max-width: 18em;
+  text-wrap: balance;
+  font-size: var(--text-lead);
+}
+.how {
+  background: var(--color-surface);
+}
+.process {
+  position: relative;
+  isolation: isolate;
+  margin-top: 64px;
+}
+.process ol {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4%;
+}
+.commit-graph {
+  position: absolute;
+  inset: 12px 0 auto;
+  width: 100%;
+  height: 64px;
+  z-index: -1;
+}
+.process li > span {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  background: var(--color-accent);
+  color: var(--color-button);
+  border-radius: 50%;
+  box-shadow: 0 0 0 8px var(--color-surface);
+  font: 600 1rem var(--font-mono);
+}
+.process h3,
+.mode-name {
+  font: 800 clamp(1rem, 1.5vw, 1.45rem)/1.3 var(--font-display);
+  letter-spacing: -0.022em;
+}
+.process h3 {
+  margin: 40px 0 10px;
+}
+.process p {
+  max-width: 30ch;
+}
+.faq-grid {
+  display: grid;
+  grid-template-columns: 41% 54%;
+  justify-content: space-between;
+}
+.accordion {
+  border-top: 1px solid var(--color-border);
+}
+.question {
+  border-bottom: 1px solid var(--color-border);
+}
+.question button {
+  display: flex;
+  width: 100%;
+  padding: 24px 0;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  gap: 18px;
+  font: 600 clamp(1.0625rem, 1.45vw, 1.25rem)/1.4 var(--font-sans);
+  letter-spacing: -0.02em;
+}
+.question button:hover,
+.question button[aria-expanded="true"] {
+  color: var(--color-label);
+}
+.question svg {
+  color: var(--color-accent);
+  transition: transform var(--modal) var(--ease-out);
+}
+.question button[aria-expanded="true"] svg {
+  transform: rotate(45deg);
+}
+.answer {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.28s var(--ease-out);
+}
+.answer[aria-hidden="false"] {
+  grid-template-rows: 1fr;
+}
+.answer > div {
+  overflow: hidden;
+}
+.answer p {
+  padding-bottom: 24px;
+  max-width: 64ch;
+}
+.closing-cta {
+  text-align: center;
+  position: relative;
+  isolation: isolate;
+  background: var(--color-surface);
+}
+.closing-cta .cherries {
+  width: 72px;
+  margin: 0 0 24px;
+}
+.closing-cta h2 {
+  max-width: 17em;
+  margin: 0 auto 36px;
+}
+.closing-graph {
+  top: 45%;
+  opacity: 0.7;
+  mask-image: linear-gradient(90deg, black, transparent 28%, transparent 72%, black);
+}
+.closing-cta .room-actions {
+  justify-content: center;
+}
+.foot-row {
+  padding: 48px 0;
+  align-items: center;
+}
+.foot-row p {
+  margin-top: 8px;
+  font-size: 0.875rem;
+}
+.foot-row + .foot-row {
+  padding: 16px 0;
+  border-top: 1px solid var(--color-border);
+  color: var(--color-muted);
+}
+@media (max-width: 900px) {
+  .faq-grid {
+    display: block;
+  }
+  .accordion {
+    margin-top: 40px;
+  }
+
+  .closing-graph {
+    top: 10%;
+    height: 30px;
+  }
+}
+@media (max-width: 680px) {
+  .process {
+    margin-top: 40px;
+  }
+  .process ol {
+    grid-template-columns: 1fr;
+    gap: 36px;
+  }
+  .process li {
+    position: relative;
+    padding-left: 68px;
+  }
+  .process li > span {
+    position: absolute;
+    left: 0;
+    top: 0;
+  }
+  .process h3 {
+    font-size: 1.1rem;
+    margin: 0 0 6px;
+  }
+
+  .process li:not(:last-child)::before {
+    content: "";
+    position: absolute;
+    left: 23px;
+    top: 40px;
+    bottom: -42px;
+    width: 2px;
+    background: var(--color-border);
+  }
+  .process li:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    top: 48px;
+    bottom: -36px;
+    width: 15px;
+    left: 10px;
+    border-radius: 16px 0 0 16px;
+    border: 2px solid var(--color-accent);
+    border-right: 0;
+    z-index: -1;
+    transform-origin: top;
+    transition: transform 0.6s var(--ease-out);
+  }
+  .process:has(.commit-graph:not(.drawn)) li::after {
+    transform: scaleY(0);
+  }
+  .process .commit-graph {
+    display: block;
+    opacity: 0;
+    width: 1px;
+    height: 100%;
+    top: 0;
+  }
+  .foot-row nav {
+    gap: 20px;
+  }
+  .question button {
+    padding-block: 20px;
+  }
+  .modes-heading {
+    gap: 12px;
+  }
+  .modes-heading p {
+    font-size: 0.95rem;
+  }
+}

@@ -1,0 +1,148 @@
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+dialog {
+  margin: auto;
+  width: min(92vw, 480px);
+  max-height: 88dvh;
+  overscroll-behavior: contain;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-overlay);
+  border-radius: var(--radius-xl);
+}
+dialog[open],
+dialog[open]::backdrop {
+  animation: open-modal var(--modal) var(--ease-out);
+}
+dialog::backdrop {
+  background: var(--overlay);
+}
+dialog[open].closing,
+dialog[open].closing::backdrop {
+  animation: exit-modal 0.18s ease-in forwards;
+}
+@keyframes open-modal {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes exit-modal {
+  to {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.dialog-body {
+  padding: clamp(16px, 5vw, 32px);
+  display: grid;
+  gap: 20px;
+}
+.dialog-body h2 {
+  font-size: clamp(1rem, 5vw, 1.48rem);
+  outline: none;
+}
+.dialog-body .icon-btn {
+  margin-right: -8px;
+  flex-shrink: 0;
+}
+.dialog-body p,
+.dialog-body ol {
+  font-size: 0.9375rem;
+  color: var(--color-muted);
+  line-height: 1.6;
+}
+.dialog-body h3,
+.dialog-body label {
+  font-size: 1rem;
+  font-weight: 600;
+}
+.dialog-body ol {
+  list-style: decimal;
+  padding-left: 24px;
+  margin-top: -8px;
+}
+.dialog-body li + li {
+  margin-top: 10px;
+}
+.dialog-body li::marker,
+.picker svg {
+  color: var(--color-label);
+}
+.dialog-body .notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 0.875rem;
+  border-top: 1px solid var(--color-border);
+  padding-top: 18px;
+}
+.notice svg {
+  width: 17px;
+  color: var(--color-warning);
+}
+.dialog-body input {
+  width: 100%;
+  min-width: 0;
+  background: var(--color-base);
+  border: 1px solid var(--color-line);
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  font: 600 1.25rem var(--font-mono);
+  letter-spacing: 0.2em;
+  margin-top: -12px;
+}
+.picker {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.picker button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.875rem;
+  min-height: 46px;
+  padding: 0 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+}
+.picker button:hover {
+  background: var(--color-base);
+}
+.picker button[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  background: var(--color-secondary);
+}
+.selection strong {
+  font: 500 0.8125rem var(--font-mono);
+  color: var(--color-label);
+}
+.selection p {
+  margin-top: 6px;
+}
+.dialog-body .room-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.dialog-body .btn {
+  min-width: 0;
+  font-size: 0.9375rem;
+  padding-inline: 8px;
+  white-space: normal;
+}
+@media (max-width: 455px) {
+  .picker {
+    grid-template-columns: 1fr;
+  }
+  .dialog-body .room-actions {
+    grid-template-columns: 1fr;
+  }
+  .dialog-body .btn {
+    height: auto;
+    min-height: 48px;
+  }
+}

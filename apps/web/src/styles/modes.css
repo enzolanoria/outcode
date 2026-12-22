@@ -1,0 +1,312 @@
+.mode-grid {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 48px;
+}
+.mode {
+  --tint: var(--color-label);
+  position: relative;
+  text-align: left;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  border-radius: var(--radius-lg);
+  padding: 0 24px 24px;
+  display: flex;
+  flex-direction: column;
+  isolation: isolate;
+}
+.mode:hover,
+.mode:focus-visible {
+  transform: scale(1.012);
+  border-color: color-mix(in srgb, var(--tint) 60%, transparent);
+}
+.mode-index {
+  position: absolute;
+  z-index: 1;
+  top: 16px;
+  left: 20px;
+  right: 20px;
+  display: flex;
+  justify-content: space-between;
+  color: var(--color-muted);
+  font: 500 0.75rem var(--font-mono);
+}
+.mode-index svg {
+  transition: transform var(--fast);
+}
+.mode:is(:hover, :focus-visible) .mode-index svg {
+  transform: translate(2px, -2px);
+  color: var(--tint);
+}
+.mode-art {
+  height: 152px;
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  position: relative;
+  isolation: isolate;
+  padding-top: 16px;
+  margin: 0 -24px 22px;
+  color: var(--tint);
+  border-bottom: 1px solid var(--color-border);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background-color: color-mix(in srgb, var(--tint) 5%, var(--color-editor));
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--tint) 17%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 12px 12px;
+}
+.mode-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.mode-name svg {
+  color: var(--tint);
+}
+.desc {
+  color: var(--color-muted);
+  line-height: 1.6;
+  font-size: 0.9375rem;
+  margin-bottom: 18px;
+}
+.format {
+  font: 500 0.75rem var(--font-mono);
+  margin-top: auto;
+  color: var(--color-muted);
+}
+.format span {
+  color: var(--tint);
+  margin: 0 4px;
+}
+.hunt {
+  --tint: var(--color-danger);
+}
+.relay {
+  --tint: var(--color-function);
+}
+.blind {
+  --tint: var(--color-ink);
+}
+.oracle {
+  --tint: var(--color-warning);
+}
+.pixel {
+  --tint: var(--color-success);
+}
+.mode-art code {
+  font-size: 0.875rem;
+  line-height: 1.9;
+  white-space: pre;
+  color: var(--color-ink);
+}
+.race {
+  width: 66%;
+  display: grid;
+  gap: 10px;
+}
+.race > span {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.race .avatar {
+  width: 32px;
+  padding: 3px;
+  border-radius: var(--radius-sm);
+}
+.race i {
+  flex: 1;
+  height: 10px;
+  background: var(--color-border);
+  mask: repeating-linear-gradient(90deg, black 0 calc(5% - 2px), transparent calc(5% - 2px) 5%);
+}
+.race b {
+  display: block;
+  height: 100%;
+  background: var(--color-accent);
+  transform: scaleX(0.65);
+  transform-origin: left;
+  transition: transform 1s var(--ease-out);
+}
+.race > span + span b {
+  background: var(--fox);
+  transform: scaleX(0.4);
+  transition-delay: 0.1s;
+}
+.mode:is(:hover, :focus-visible) .race b {
+  transform: scaleX(1);
+}
+.mode:is(:hover, :focus-visible) .race > span + span b {
+  transform: scaleX(0.85);
+}
+.hunt-art,
+.oracle-art {
+  display: grid;
+}
+.hunt-art mark {
+  background: var(--color-secondary);
+  color: var(--color-danger);
+  text-decoration: wavy underline;
+  text-underline-offset: 4px;
+  transition:
+    background-color 0.4s,
+    color 0.4s;
+}
+.mode:is(:hover, :focus-visible) mark {
+  background: var(--color-danger);
+  color: var(--color-button);
+}
+.relay-art,
+.pixel-art,
+.blind-art {
+  position: relative;
+}
+.relay-art span {
+  position: absolute;
+  font: 600 10px var(--font-mono);
+  border-radius: 4px;
+  padding: 4px 6px;
+  top: 36px;
+  left: 72%;
+  background: var(--tint);
+  color: var(--color-button);
+  transition: transform 0.6s var(--ease-out);
+}
+.relay-art span:last-child {
+  top: -30px;
+  left: -42%;
+  background: var(--color-label);
+}
+.relay-art svg {
+  position: absolute;
+  top: -12px;
+  left: -12px;
+  fill: var(--tint);
+  width: 17px;
+  stroke: var(--color-base);
+}
+.relay-art span:last-child svg {
+  left: auto;
+  right: -14px;
+  top: 12px;
+  transform: rotate(180deg);
+  fill: var(--color-label);
+}
+.mode:is(:hover, :focus-visible) .relay-art span {
+  transform: translateX(-65%);
+}
+.mode:is(:hover, :focus-visible) .relay-art span:last-child {
+  transform: translateX(65%);
+}
+.blind-art {
+  width: 170px;
+}
+.blind-art code {
+  display: block;
+  line-height: 1.55;
+  mask: linear-gradient(90deg, black 25%, transparent 50%) 20% 0 / 240% 100%;
+  transition: mask-position 0.7s;
+}
+.blind-art svg {
+  position: absolute;
+  right: 12%;
+  top: 35%;
+}
+.mode:is(:hover, :focus-visible) .blind-art code {
+  mask-position: 75% 0;
+}
+.oracle-art {
+  border-left: 2px solid var(--tint);
+  padding-left: 18px;
+}
+.oracle-art span + span {
+  color: var(--tint);
+}
+.oracle-art i {
+  display: inline-block;
+  background: var(--tint);
+  height: 1em;
+  width: 7px;
+  vertical-align: middle;
+  margin-left: 4px;
+}
+.mode:is(:hover, :focus-visible) .oracle-art b {
+  animation: output 0.65s steps(2);
+}
+@keyframes output {
+  0%,
+  60% {
+    opacity: 0;
+  }
+}
+.pixel-art {
+  display: flex;
+  gap: 24px;
+}
+.pixel-art i {
+  width: 84px;
+  height: 64px;
+  border: 1px dashed;
+  opacity: 0.7;
+  background:
+    linear-gradient(currentColor 0 0) 8px 8px/66px 8px,
+    linear-gradient(currentColor 0 0) 8px 22px/22px 32px,
+    linear-gradient(currentColor 0 0) 36px 22px/38px 14px,
+    linear-gradient(currentColor 0 0) 36px 42px/38px 12px;
+  background-repeat: no-repeat;
+}
+.pixel-art i + i {
+  transform: translateY(8px);
+  opacity: 0.35;
+  transition:
+    transform 0.45s var(--ease-out),
+    opacity 0.45s;
+}
+.pixel-art svg {
+  position: absolute;
+  left: calc(50% - 9px);
+  top: 23px;
+  width: 18px;
+  height: 18px;
+  opacity: 0;
+  transition: opacity 0.35s 0.12s;
+}
+.mode:is(:hover, :focus-visible) .pixel-art i + i {
+  transform: none;
+  opacity: 0.7;
+}
+.mode:is(:hover, :focus-visible) .pixel-art svg {
+  opacity: 1;
+}
+@media (max-width: 1000px) {
+  .mode-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 680px) {
+  .mode-grid {
+    grid-template-columns: 1fr;
+    margin-top: 32px;
+  }
+  .mode-art {
+    height: 136px;
+  }
+  .mode {
+    padding-bottom: 20px;
+  }
+}
+@media (max-width: 360px) {
+  .mode-art code {
+    font-size: 0.78rem;
+  }
+  .relay-art span:last-child {
+    left: -34%;
+  }
+  .format {
+    font-size: 0.6875rem;
+  }
+}

@@ -1,0 +1,232 @@
+.hero {
+  isolation: isolate;
+  position: relative;
+  display: grid;
+  align-items: center;
+  min-height: calc(100svh - var(--nav-height));
+  overflow: hidden;
+}
+.hero::after,
+.closing-cta::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.045;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' width='160' height='160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.86' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath filter='url(%23n)' d='M0 0h160v160H0z'/%3E%3C/svg%3E");
+}
+.skyline {
+  position: absolute;
+  inset: 0 0 0 max(33%, 50% - 280px);
+  z-index: -2;
+  pointer-events: none;
+}
+.sky,
+.city,
+.sun {
+  position: absolute;
+  right: 0;
+}
+.sky {
+  overflow: visible;
+  width: 83%;
+  height: 100%;
+}
+.sun {
+  top: 6%;
+  right: -5%;
+  width: min(39%, 480px);
+  aspect-ratio: 1;
+  background: var(--sun);
+  border-radius: 50%;
+  mask:
+    linear-gradient(black 36%, transparent 82%),
+    repeating-linear-gradient(black 0 6px, transparent 6px 10px);
+}
+[data-theme="light"] .sun {
+  mask:
+    radial-gradient(black 1px, transparent 1.5px) 0 0 / 5px 5px,
+    linear-gradient(black 40%, transparent 80%);
+}
+.city {
+  bottom: 0;
+  width: 100%;
+  height: min(44%, 28vw);
+}
+.hero-grid {
+  display: grid;
+  grid-template-columns: 49% 47%;
+  justify-content: space-between;
+  align-items: center;
+  padding-block: clamp(68px, 9vh, 124px) clamp(96px, 12vh, 148px);
+}
+.hero-copy .eyebrow {
+  margin-bottom: 26px;
+}
+h1 {
+  font-size: min(5.55vw, 85px);
+  letter-spacing: -0.036em;
+  line-height: 1.09;
+  margin-left: -0.045em;
+}
+h1 span {
+  display: block;
+  scale: 1 1.16;
+  width: fit-content;
+  white-space: nowrap;
+  animation: arrive var(--reveal) var(--ease-out) backwards;
+}
+h1 span:nth-child(2) {
+  animation-delay: var(--stagger);
+}
+h1 span:nth-child(3) {
+  animation-delay: calc(2 * var(--stagger));
+  margin-top: 0.12em;
+}
+h1 span:last-child {
+  animation-delay: calc(3 * var(--stagger));
+}
+h1 span:nth-child(n + 3) {
+  color: var(--color-accent);
+}
+.cherries {
+  display: inline-block;
+  width: 1.17em;
+  margin-left: 0.26em;
+  vertical-align: baseline;
+  transition: transform 0.32s var(--ease-out);
+  transform-origin: 55% 0;
+}
+h1:hover .cherries {
+  transform: rotate(-12deg);
+}
+.hero-copy p {
+  font-size: var(--text-lead);
+  max-width: 23em;
+  line-height: 1.5;
+  letter-spacing: -0.015em;
+  margin: 30px 0;
+  animation: arrive var(--reveal) 0.24s backwards var(--ease-out);
+}
+.hero-copy .room-actions {
+  animation: arrive var(--reveal) 0.32s backwards var(--ease-out);
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+}
+.down {
+  position: absolute;
+  bottom: 24px;
+  left: max(var(--gutter), (100% - var(--container))/2);
+  min-height: 44px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font: 500 0.6875rem var(--font-mono);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+.down:hover {
+  color: var(--color-label);
+}
+@media (max-width: 1150px) {
+  .hero-copy .btn {
+    min-width: 0;
+    padding-inline: 18px;
+    font-size: 0.9375rem;
+  }
+  .hero-copy .eyebrow {
+    font-size: 0.6875rem;
+  }
+  .hero-copy p {
+    max-width: 22em;
+  }
+}
+@media (max-width: 960px) {
+  .hero-grid {
+    grid-template-columns: 100%;
+    justify-items: center;
+    padding-block: 64px 100px;
+    gap: 64px;
+  }
+  .hero-copy {
+    text-align: center;
+  }
+  .hero-copy .eyebrow,
+  .hero-copy .room-actions {
+    justify-content: center;
+  }
+  h1 {
+    font-size: min(11.3vw, 84px);
+  }
+  h1 span {
+    margin-inline: auto;
+  }
+  .hero-copy p {
+    margin: 24px auto 28px;
+  }
+  .down {
+    display: none;
+  }
+  .skyline {
+    position: relative;
+    inset: auto;
+    grid-area: 2 / 1;
+    align-self: stretch;
+    margin-block: -48px -100px;
+    width: 100vw;
+  }
+  .match-shell {
+    grid-area: 2 / 1;
+  }
+  .sun {
+    top: 0;
+  }
+  .sky {
+    width: 100%;
+  }
+  .city {
+    height: 45%;
+  }
+}
+@media (max-width: 540px) {
+  .hero-grid {
+    gap: 64px;
+    padding-block: 44px 76px;
+  }
+  .hero-copy {
+    width: 100%;
+    text-align: left;
+  }
+  .hero-copy .eyebrow {
+    justify-content: flex-start;
+    margin-bottom: 20px;
+  }
+  h1 {
+    font-size: 11.9vw;
+  }
+  h1 span {
+    margin-inline: 0;
+  }
+  .hero-copy p {
+    font-size: 1rem;
+    max-width: none;
+  }
+  .skyline {
+    margin-bottom: -76px;
+  }
+  .sky {
+    height: 66%;
+  }
+  .sun {
+    width: 44%;
+  }
+  .city {
+    height: 30%;
+  }
+}

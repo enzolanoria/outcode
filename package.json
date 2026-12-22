@@ -1,0 +1,20 @@
+{
+  "name": "outcode",
+  "private": true,
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @outcode/web dev",
+    "build": "pnpm --filter @outcode/web build",
+    "start": "pnpm --filter @outcode/web start",
+    "lint": "pnpm --filter @outcode/web lint",
+    "typecheck": "pnpm --filter @outcode/web typecheck",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "prettier": "^3.6.2"
+  }
+}

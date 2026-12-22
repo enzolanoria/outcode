@@ -1,0 +1,10 @@
+pnpm-lock.yaml
+**/.next/
+**/out/
+**/dist/
+**/.cache/
+**/.turbo/
+**/coverage/
+.pnpm-store/
+**/next-env.d.ts
+.taste-skill/
