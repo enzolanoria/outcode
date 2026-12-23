@@ -38,6 +38,8 @@
 .assessment-progress progress {
   flex: 1;
   min-width: 100px;
+}
+:is(.assessment-progress, .assessment-breakdown) progress {
   height: 10px;
   appearance: none;
   border: 0;
@@ -46,17 +48,17 @@
   background: var(--color-secondary);
   accent-color: var(--color-accent);
 }
-.assessment-progress progress::-webkit-progress-bar {
+:is(.assessment-progress, .assessment-breakdown) progress::-webkit-progress-bar {
   background: var(--color-secondary);
 }
-.assessment-progress progress::-webkit-progress-value {
+:is(.assessment-progress, .assessment-breakdown) progress::-webkit-progress-value {
   background: var(--color-accent);
 }
-.assessment-progress progress::-moz-progress-bar {
+:is(.assessment-progress, .assessment-breakdown) progress::-moz-progress-bar {
   background: var(--color-accent);
 }
 @media (forced-colors: active) {
-  .assessment-progress progress {
+  :is(.assessment-progress, .assessment-breakdown) progress {
     appearance: auto;
   }
 }
@@ -197,7 +199,6 @@
   display: block;
   width: 100%;
   margin: 10px 0;
-  accent-color: var(--color-accent);
 }
 .assessment-index button:disabled {
   opacity: 0.6;

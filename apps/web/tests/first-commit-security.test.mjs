@@ -1,15 +1,19 @@
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
 import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rmdir, unlink } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { URL, fileURLToPath } from "node:url";
 import { hashPassword } from "better-auth/crypto";
 import pg from "pg";
+import sharp from "sharp";
 
 const require = createRequire(import.meta.url);
 const { encodeReply } = require("next/dist/compiled/react-server-dom-turbopack/client.node");
@@ -48,7 +52,9 @@ test(
     await db.connect();
     const players = [];
     let server;
+    let avatarDirectory;
     try {
+      avatarDirectory = await mkdtemp(join(tmpdir(), "outcode-phase03-audit-"));
       server = spawn(
         process.execPath,
         ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(port)],
@@ -59,6 +65,7 @@ test(
             DATABASE_URL: databaseUrl,
             BETTER_AUTH_URL: base,
             BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
+            OUTCODE_AVATAR_DIR: avatarDirectory,
             NEXT_TELEMETRY_DISABLED: "1",
           },
           windowsHide: true,
@@ -75,7 +82,22 @@ test(
         await delay(150);
       }
 
-      async function createPlayer() {
+      async function login(email, password) {
+        const response = await globalThis.fetch(base + "/api/auth/sign-in/email", {
+          method: "POST",
+          headers: { Origin: base, "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password }),
+        });
+        assert.equal(response.status, 200, "Disposable player login failed.");
+        const cookie = response.headers
+          .getSetCookie()
+          .map((value) => value.split(";")[0])
+          .join("; ");
+        assert.ok(cookie);
+        return cookie;
+      }
+
+      async function createPlayer(withProfile = true) {
         const suffix = randomUUID().replaceAll("-", "");
         const id = "phase03c_security_" + suffix;
         const username = "sec_" + suffix.slice(0, 12);
@@ -90,29 +112,20 @@ test(
           'INSERT INTO "account" ("id","accountId","providerId","userId","password","updatedAt") VALUES ($1,$2,$3,$4,$5,CURRENT_TIMESTAMP)',
           [randomUUID(), id, "credential", id, await hashPassword(password)],
         );
-        await db.query(
-          'INSERT INTO "player_profile" ("userId","username","displayName","avatar","language","updatedAt") VALUES ($1,$2,$3,\'robot\',\'javascript\',CURRENT_TIMESTAMP)',
-          [id, username, "Security test"],
-        );
-        const login = await globalThis.fetch(base + "/api/auth/sign-in/email", {
-          method: "POST",
-          headers: { Origin: base, "Content-Type": "application/json" },
-          body: JSON.stringify({ email, password }),
-        });
-        assert.equal(login.status, 200, "Disposable player login failed.");
-        const cookie = login.headers
-          .getSetCookie()
-          .map((value) => value.split(";")[0])
-          .join("; ");
-        assert.ok(cookie);
-        return { id, username, cookie };
+        if (withProfile) {
+          await db.query(
+            'INSERT INTO "player_profile" ("userId","username","displayName","avatar","language","updatedAt") VALUES ($1,$2,$3,\'robot\',\'javascript\',CURRENT_TIMESTAMP)',
+            [id, username, "Security test"],
+          );
+        }
+        return { id, username, email, password, cookie: await login(email, password) };
       }
 
       async function action(player, route, name, args) {
         const body = await encodeReply(args);
         const headers = {
           Origin: base,
-          Cookie: player.cookie,
+          Cookie: player?.cookie ?? "",
           "Next-Action": actionId(name),
           Accept: "text/x-component",
         };
@@ -151,6 +164,7 @@ test(
       async function begin(player) {
         const response = await action(player, "/first-commit", "beginFirstCommit", []);
         assert.match(response.content, /"status":"ready"/);
+        assert.doesNotMatch(response.content, /"correctChoiceId"|"explanation"|"competency"/);
         return stored(player);
       }
 
@@ -187,12 +201,53 @@ test(
 
       const player = await createPlayer();
       const racer = await createPlayer();
+      const onboarding = await createPlayer(false);
+      await t.test(
+        "signed-out and incomplete-profile requests cannot start or submit",
+        async () => {
+          for (const [actor, redirect] of [
+            [null, "/login"],
+            [onboarding, "/onboarding"],
+          ]) {
+            for (const route of ["/dashboard", "/profile", "/first-commit"]) {
+              const response = await globalThis.fetch(base + route, {
+                headers: { Cookie: actor?.cookie ?? "" },
+                redirect: "manual",
+              });
+              assert.equal(response.status, 307);
+              assert.equal(response.headers.get("location"), redirect);
+            }
+            for (const [name, args] of [
+              ["beginFirstCommit", []],
+              ["submitFirstCommit", [{}]],
+            ]) {
+              const response = await action(actor, "/first-commit", name, args);
+              assert.ok(response.redirect?.startsWith(redirect));
+              assert.doesNotMatch(response.content, /"correctChoiceId"|"status":"ready"/);
+            }
+          }
+        },
+      );
       await t.test("unranked profile rejects classification injection", async () => {
         const before = await profile(player);
         assert.equal(before.skillClassification, "unranked");
         await attackProfile(player, "skillClassification", "expert", before);
       });
       const attempt = await begin(player);
+      await t.test("another player cannot submit an owned attempt", async () => {
+        await begin(racer);
+        assert.match(
+          (
+            await submit(
+              racer,
+              submission(attempt, () => true),
+            )
+          ).content,
+          /"status":"invalid"/,
+        );
+        assert.equal((await stored(racer)).completedAt, null);
+        assert.equal((await stored(player)).completedAt, null);
+      });
       const wrong = submission(attempt, () => false);
       const mixed = submission(attempt, (question) =>
         ["fundamentals", "output"].includes(question.competency),
@@ -282,6 +337,82 @@ test(
           });
         },
       );
+      await t.test(
+        "custom avatar upload, private access and classification preservation",
+        async () => {
+          const image = await sharp({
+            create: { width: 32, height: 24, channels: 3, background: "#ff5277" },
+          })
+            .png()
+            .toBuffer();
+          const form = new globalThis.FormData();
+          for (const [key, value] of Object.entries({
+            username: player.username,
+            displayName: "Allowed profile edit",
+            avatar: "custom",
+            language: "javascript",
+          }))
+            form.append(key, value);
+          form.append(
+            "avatarUpload",
+            new globalThis.Blob([image], { type: "image/png" }),
+            "avatar.png",
+          );
+          const saved = await action(player, "/profile", "saveProfile", [{}, form]);
+          assert.match(saved.redirect ?? "", /\/dashboard/);
+          const row = (
+            await db.query(
+              'SELECT "avatarFile","skillClassification" FROM "player_profile" WHERE "userId"=$1',
+              [player.id],
+            )
+          ).rows[0];
+          assert.match(row.avatarFile, /^[a-f0-9-]+\.webp$/);
+          assert.equal(row.skillClassification, "intermediate");
+          const url = base + "/api/avatar/" + row.avatarFile;
+          assert.equal((await globalThis.fetch(url)).status, 401);
+          assert.equal(
+            (await globalThis.fetch(url, { headers: { Cookie: racer.cookie } })).status,
+            404,
+          );
+          const response = await globalThis.fetch(url, { headers: { Cookie: player.cookie } });
+          assert.equal(response.status, 200);
+          assert.equal(response.headers.get("content-type"), "image/webp");
+          assert.equal(response.headers.get("cache-control"), "private, no-store");
+          const metadata = await sharp(Buffer.from(await response.arrayBuffer())).metadata();
+          assert.equal(metadata.width, 256);
+          assert.equal(metadata.height, 256);
+        },
+      );
+      await t.test("completed result remains available after sign-out and sign-in", async () => {
+        const before = await stored(player);
+        const signout = await globalThis.fetch(base + "/api/auth/sign-out", {
+          method: "POST",
+          headers: { Origin: base, Cookie: player.cookie, "Content-Type": "application/json" },
+          body: "{}",
+        });
+        assert.equal(signout.status, 200);
+        const denied = await globalThis.fetch(base + "/first-commit", {
+          headers: { Cookie: player.cookie },
+          redirect: "manual",
+        });
+        assert.equal(denied.status, 307);
+        assert.equal(denied.headers.get("location"), "/login");
+        player.cookie = await login(player.email, player.password);
+        const page = await globalThis.fetch(base + "/first-commit", {
+          headers: { Cookie: player.cookie },
+        });
+        assert.equal(page.status, 200);
+        const html = await page.text();
+        assert.match(html, /Your First Commit results/);
+        assert.match(html, /Intermediate/);
+        assert.doesNotMatch(html, /"correctChoiceId"|"explanation"/);
+        assert.deepEqual(await stored(player), before);
+        const dashboard = await globalThis.fetch(base + "/dashboard", {
+          headers: { Cookie: player.cookie },
+        });
+        assert.equal(dashboard.status, 200);
+        assert.match(await dashboard.text(), /View First Commit results/);
+      });
     } finally {
       if (server) server.kill();
       for (const player of players) {
@@ -291,6 +422,11 @@ test(
         ]);
       }
       await db.end();
+      if (avatarDirectory) {
+        for (const filename of await readdir(avatarDirectory))
+          await unlink(join(avatarDirectory, filename));
+        await rmdir(avatarDirectory);
+      }
     }
   },
 );
