@@ -1,6 +1,6 @@
 # outcode roadmap
 
-Phases 01, 02, 03A and 03B are implemented for local development. Phase 03A delivers the player dashboard and labeled gameplay previews. The remaining phases are proposed work. The order describes dependencies and carries no release dates.
+Phases 01, 02, 03A, 03B and 03C are implemented for local development. Phase 03A delivers the player dashboard and labeled gameplay previews. The remaining phases are proposed work. The order describes dependencies and carries no release dates.
 
 | Phase     | Scope                                   |
 | --------- | --------------------------------------- |
@@ -22,4 +22,4 @@ Phases 01, 02, 03A and 03B are implemented for local development. Phase 03A deli
 
 Blind Code, Output Oracle, Pixel Perfect and Boss Battle are planned for later phases. Match history, analytics and progression depend on verified match results. Verify each phase independently.
 
-First Commit has an optional placement assessment interface. Provisional classification and verified scoring are planned for Phase 03C. It is separate from competitive rank, rating and progression.
+First Commit has an optional, server-scored placement assessment that assigns a provisional classification. Competitive rank, rating and progression remain separate future features.

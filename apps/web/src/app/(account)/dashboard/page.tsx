@@ -10,6 +10,7 @@ export const metadata: Metadata = { title: "Dashboard | outcode" };
 
 export default async function DashboardPage() {
   const profile = await requireProfile();
+  const completed = profile.skillClassification !== "unranked";
 
   return (
     <main id="main" className="dashboard-page">
@@ -38,7 +39,7 @@ export default async function DashboardPage() {
                 <dd>{languages[profile.language]}</dd>
               </div>
               <div>
-                <dt>Skill classification</dt>
+                <dt>Provisional skill classification</dt>
                 <dd>{skills[profile.skillClassification]}</dd>
               </div>
             </dl>
@@ -55,16 +56,23 @@ export default async function DashboardPage() {
               <span className="dashboard-icon">
                 <GitCommitHorizontal aria-hidden="true" size={26} />
               </span>
-              <span className="dashboard-status">Optional assessment</span>
+              <span className="dashboard-status">
+                {completed ? "Completed" : "Optional assessment"}
+              </span>
             </div>
             <h2 id="first-commit-heading">First Commit</h2>
             <p>
               An optional programming placement assessment to help establish your provisional skill
               classification.
             </p>
-            <p>Try 10 questions and review your answers. Scoring is coming in Phase 03C.</p>
+            <p>
+              {completed
+                ? "Your results are saved and your provisional classification is reflected on your profile."
+                : "Answer 10 questions to receive a provisional classification. Competitive ranking is a separate feature."}
+            </p>
             <ButtonLink href="/first-commit">
-              Explore First Commit <ArrowUpRight aria-hidden="true" />
+              {completed ? "View First Commit results" : "Explore First Commit"}{" "}
+              <ArrowUpRight aria-hidden="true" />
             </ButtonLink>
           </section>
         </div>

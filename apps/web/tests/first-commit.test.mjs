@@ -8,6 +8,9 @@ registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === "server-only")
       return { url: "data:text/javascript,export{}", shortCircuit: true };
+    if (specifier.startsWith(".") && !/\.[cm]?[jt]s$/.test(specifier)) {
+      return nextResolve(specifier + ".ts", context);
+    }
     return nextResolve(specifier, context);
   },
 });
@@ -137,4 +140,107 @@ test("JavaScript variants produce the independently traced answer", () => {
     );
     assert.deepEqual(outputs, [q.choices[q.correct]]);
   }
+});
+
+const {
+  createAuthorizedQuestions,
+  publicQuestions,
+  classifyScore,
+  scoreAssessment,
+  submissionSchema,
+} = await import("../src/lib/first-commit/scoring.ts");
+
+const attemptId = "40aae43b-f69b-4c79-8576-24c01901a111";
+const form = createAuthorizedQuestions("javascript");
+const allCorrect = form.map((question) => ({
+  questionId: question.id,
+  choiceId: question.correctChoiceId,
+}));
+
+test("classification uses exact, inclusive lower boundaries", () => {
+  for (const [units, expected] of [
+    [0, "beginner"],
+    [239, "beginner"],
+    [240, "intermediate"],
+    [419, "intermediate"],
+    [420, "advanced"],
+    [539, "advanced"],
+    [540, "expert"],
+    [600, "expert"],
+  ]) {
+    assert.equal(classifyScore(units), expected);
+  }
+});
+
+test("weighted scoring covers every possible category performance", () => {
+  for (let fundamentals = 0; fundamentals <= 3; fundamentals++) {
+    for (let output = 0; output <= 3; output++) {
+      for (let bugs = 0; bugs <= 2; bugs++) {
+        for (let logic = 0; logic <= 2; logic++) {
+          const correct = { fundamentals, output, bugs, logic };
+          const remaining = { ...correct };
+          const answers = form.map((q) => ({
+            questionId: q.id,
+            choiceId:
+              remaining[q.competency]-- > 0
+                ? q.correctChoiceId
+                : q.choices.find((c) => c.id !== q.correctChoiceId).id,
+          }));
+          const scored = scoreAssessment(form, answers);
+          const expectedUnits = fundamentals * 40 + output * 50 + bugs * 75 + logic * 90;
+          assert.equal(scored.scoreUnits, expectedUnits);
+          assert.deepEqual(scored.categoryPerformance, correct);
+          const percent = expectedUnits / 6;
+          const expected =
+            percent < 40
+              ? "beginner"
+              : percent < 70
+                ? "intermediate"
+                : percent < 90
+                  ? "advanced"
+                  : "expert";
+          assert.equal(scored.classification, expected);
+        }
+      }
+    }
+  }
+});
+
+test("reject missing, duplicate, extra, unauthorized and malformed answers and client scores", () => {
+  const outside = bank.find((q) => !form.some((question) => question.id === q.id));
+  for (const input of [
+    null,
+    {},
+    { attemptId: "invalid", answers: allCorrect },
+    { attemptId, answers: allCorrect.slice(1) },
+    { attemptId, answers: [...allCorrect, allCorrect[0]] },
+    { attemptId, answers: [allCorrect[0], ...allCorrect.slice(0, 9)] },
+    { attemptId, answers: [{ questionId: outside.id, choiceId: "0" }, ...allCorrect.slice(1)] },
+    { attemptId, answers: [{ ...allCorrect[0], choiceId: "4" }, ...allCorrect.slice(1)] },
+    { attemptId, answers: [{ ...allCorrect[0], choiceId: 0 }, ...allCorrect.slice(1)] },
+    { attemptId, answers: allCorrect, score: 100 },
+    { attemptId, answers: allCorrect, classification: "expert" },
+    { attemptId, answers: allCorrect, userId: "another-user" },
+    { attemptId, answers: allCorrect, questions: form },
+  ]) {
+    const parsed = submissionSchema.safeParse(input);
+    assert.equal(parsed.success ? scoreAssessment(form, parsed.data.answers) : null, null);
+  }
+  assert.equal(submissionSchema.safeParse({ attemptId, answers: allCorrect }).success, true);
+});
+
+test("stored form exposes only public questions and choices", () => {
+  const publicForm = publicQuestions(form);
+  for (const question of publicForm) {
+    assert.deepEqual(Object.keys(question).sort(), [
+      "choices",
+      "code",
+      "id",
+      "language",
+      "statement",
+    ]);
+    for (const choice of question.choices)
+      assert.deepEqual(Object.keys(choice).sort(), ["id", "text"]);
+  }
+  assert.equal(scoreAssessment(form, [...allCorrect].reverse()).scoreUnits, 600);
 });

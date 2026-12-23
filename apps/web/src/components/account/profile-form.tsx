@@ -209,11 +209,11 @@ export function ProfileForm({ profile }: { profile?: ProfileView }) {
         {fieldError("language")}
       </div>
       <div className="skill-readonly">
-        <span>Skill classification</span>
+        <span>Provisional skill classification</span>
         <strong>{skills[profile?.skillClassification ?? "unranked"]}</strong>
         <p className="form-hint">
-          Skill classifications will be determined by First Commit, an optional placement assessment
-          planned for a future phase.
+          First Commit determines your provisional skill classification through an optional
+          placement assessment.
         </p>
       </div>
       {state.message && (

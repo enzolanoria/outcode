@@ -32,3 +32,12 @@ export const competencies = {
     description: "Choose algorithms and reason through solutions.",
   },
 } as const;
+
+export type CategoryPerformance = Record<keyof typeof competencies, number>;
+export type CompletedClassification = "beginner" | "intermediate" | "advanced" | "expert";
+export type FirstCommitResult = {
+  score: number;
+  classification: CompletedClassification;
+  categoryPerformance: CategoryPerformance;
+  completedAt: string;
+};

@@ -106,5 +106,22 @@ model PlayerProfile {
   createdAt           DateTime            @default(now())
   updatedAt           DateTime            @updatedAt
 
+  firstCommitAttempt FirstCommitAttempt?
+
   @@map("player_profile")
+}
+
+model FirstCommitAttempt {
+  id                  String               @id @default(uuid())
+  userId              String               @unique
+  player              PlayerProfile        @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  questions           Json
+  answers             Json?
+  scoreUnits          Int?
+  categoryPerformance Json?
+  classification      SkillClassification?
+  completedAt         DateTime?
+  createdAt           DateTime             @default(now())
+
+  @@map("first_commit_attempt")
 }

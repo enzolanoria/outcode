@@ -2,21 +2,26 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Circle, GitCommitHorizontal, LogOut } from "lucide-react";
-import { beginFirstCommit } from "@/app/(account)/first-commit/actions";
+import { beginFirstCommit, submitFirstCommit } from "@/app/(account)/first-commit/actions";
 import { Button, ButtonLink, Container, Eyebrow } from "@/components/ui/primitives";
 import { Dialog } from "@/components/ui/dialog";
-import { competencies, type PublicQuestion } from "@/config/first-commit";
+import { competencies, type FirstCommitResult, type PublicQuestion } from "@/config/first-commit";
+import { FirstCommitResults } from "./first-commit-results";
 
-export function FirstCommit() {
+export function FirstCommit({ initialResult }: { initialResult: FirstCommitResult | null }) {
+  const [submittedResult, setSubmittedResult] = useState<FirstCommitResult | null>(null);
+  const result = initialResult ?? submittedResult;
+  const [attemptId, setAttemptId] = useState("");
+  const busy = useRef(false);
   const [questions, setQuestions] = useState<PublicQuestion[]>([]);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [position, setPosition] = useState(0);
   const [review, setReview] = useState(false);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState("");
   const [exitRequest, setExitRequest] = useState<{ proceed: () => void } | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const active = questions.length > 0;
+  const active = questions.length > 0 && !result;
   const answered = Object.keys(answers).length;
 
   useEffect(() => {
@@ -43,6 +48,7 @@ export function FirstCommit() {
         return;
       event.preventDefault();
       event.stopPropagation();
+      if (busy.current) return;
       setExitRequest(
         (current) =>
           current ?? {
@@ -56,6 +62,7 @@ export function FirstCommit() {
     const checkSignOut = (event: Event) => {
       if (!(event instanceof CustomEvent) || typeof event.detail?.proceed !== "function") return;
       event.preventDefault();
+      if (busy.current) return;
       const proceed = event.detail.proceed as () => void;
       setExitRequest((current) => current ?? { proceed });
     };
@@ -67,6 +74,8 @@ export function FirstCommit() {
       setAnswers({});
       setPosition(0);
       setReview(false);
+      setAttemptId("");
+      setError("");
       setExitRequest(null);
     };
     window.addEventListener("outcode:before-sign-out", checkSignOut);
@@ -88,20 +97,62 @@ export function FirstCommit() {
   }, [active, position, review]);
 
   async function begin() {
+    if (busy.current) return;
+    busy.current = true;
     setPending(true);
-    setError(false);
+    setError("");
     try {
-      setQuestions(await beginFirstCommit());
+      const attempt = await beginFirstCommit();
+      if (attempt.status === "completed") {
+        setSubmittedResult(attempt.result);
+      } else {
+        setAttemptId(attempt.attemptId);
+        setQuestions(attempt.questions);
+      }
     } catch {
-      setError(true);
+      setError("Could not load the questions. Try again.");
     } finally {
+      busy.current = false;
+      setPending(false);
+    }
+  }
+
+  async function submit() {
+    if (busy.current || answered !== questions.length) return;
+    busy.current = true;
+    setPending(true);
+    setError("");
+    try {
+      const submission = await submitFirstCommit({
+        attemptId,
+        answers: questions.map((question) => ({
+          questionId: question.id,
+          choiceId: answers[question.id],
+        })),
+      });
+      if (submission.status === "completed") {
+        setExitRequest(null);
+        setSubmittedResult(submission.result);
+      } else {
+        setError(
+          "The assessment or answers could not be verified. Reload First Commit to continue.",
+        );
+      }
+    } catch {
+      setError(
+        "Could not confirm your submission. Try again or reopen First Commit to check your saved results.",
+      );
+    } finally {
+      busy.current = false;
       setPending(false);
     }
   }
 
   function visit(index: number) {
+    if (busy.current) return;
     setPosition(index);
     setReview(false);
+    setError("");
   }
 
   const question = questions[position];
@@ -131,15 +182,17 @@ export function FirstCommit() {
           }}
         >
           <p id="exit-assessment-description">
-            Your unfinished answers will be discarded. You&apos;ll need to start a new assessment
-            when you return.
+            Your unfinished answers will be discarded. You can reopen these questions when you
+            return.
           </p>
         </Dialog>
       )}
       <Container>
         <Eyebrow>Placement assessment</Eyebrow>
         <h1>First Commit</h1>
-        {!active ? (
+        {result ? (
+          <FirstCommitResults result={result} />
+        ) : !active ? (
           <section
             className="dashboard-panel assessment-intro"
             aria-labelledby="assessment-intro-heading"
@@ -164,12 +217,13 @@ export function FirstCommit() {
               ))}
             </ul>
             <p>
-              This preview lets you complete and review the questions. Submission and scoring will
-              arrive in Phase 03C. Refreshing or leaving can discard your answers.
+              Review all 10 answers before submitting. Your result is final and will set your
+              provisional skill classification. Refreshing or leaving can discard unfinished
+              answers.
             </p>
             {error && (
               <p role="alert" className="form-error">
-                Could not load the questions. Try again.
+                {error}
               </p>
             )}
             <div className="assessment-actions">
@@ -219,19 +273,31 @@ export function FirstCommit() {
                             {item.choices.find((choice) => choice.id === answers[item.id])?.text ??
                               "Unanswered"}
                           </p>
-                          <Button variant="secondary" onClick={() => visit(index)}>
+                          <Button
+                            variant="secondary"
+                            disabled={pending}
+                            onClick={() => visit(index)}
+                          >
                             Revisit question {index + 1}
                           </Button>
                         </li>
                       ))}
                     </ol>
                     <p className="dashboard-note">
-                      Final submission and scoring are not available in this phase. Your skill
-                      classification stays unchanged.
+                      Submit when you are ready. You can complete First Commit once.
                     </p>
-                    <ButtonLink href="/dashboard" variant="secondary">
-                      Return to dashboard
-                    </ButtonLink>
+                    {error && (
+                      <p role="alert" className="form-error">
+                        {error}
+                      </p>
+                    )}
+                    <div className="assessment-actions" aria-busy={pending}>
+                      <Button onClick={submit} disabled={pending || answered !== questions.length}>
+                        {pending ? "Submitting…" : "Submit assessment"}{" "}
+                        <ArrowRight aria-hidden="true" />
+                      </Button>
+                    </div>
+                    {pending && <p role="status">Saving your assessment…</p>}
                   </>
                 ) : (
                   <>
@@ -303,6 +369,7 @@ export function FirstCommit() {
                       type="button"
                       aria-current={!review && index === position ? "step" : undefined}
                       aria-label={`Question ${index + 1}, ${answers[item.id] !== undefined ? "answered" : "unanswered"}`}
+                      disabled={pending}
                       onClick={() => visit(index)}
                     >
                       {index + 1}

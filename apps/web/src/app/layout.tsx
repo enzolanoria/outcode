@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { ThemeInitializer } from "@/components/layout/theme-initializer";
 import "@fontsource-variable/syne";
 import "@fontsource-variable/space-grotesk";
 import "@fontsource-variable/jetbrains-mono";
@@ -17,20 +18,13 @@ export const metadata: Metadata = {
   twitter: { card: "summary", title, description },
 };
 
-// Apply the saved palette before the browser paints the server-rendered page.
-const restoreTheme = `try {
-  if (localStorage.getItem("outcode-theme") === "light") {
-    document.documentElement.dataset.theme = "light";
-  }
-} catch {}`;
-
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: restoreTheme }} />
-      </head>
-      <body>{children}</body>
+      <body>
+        <ThemeInitializer />
+        {children}
+      </body>
     </html>
   );
 }
