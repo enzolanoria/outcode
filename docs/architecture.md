@@ -2,7 +2,7 @@
 
 ## Current system
 
-The pnpm root delegates web tasks to `@outcode/web`. Workspace patterns include `apps/*` and `packages/*`. Add shared packages when they have a consumer. Phase 01 consists of the frontend.
+The pnpm root delegates web tasks to `@outcode/web`. Workspace patterns include `apps/*` and `packages/*`. Add shared packages when they have a consumer. Phase 02 adds authentication and profiles within the Next.js app.
 
 The App Router root layout imports local fonts, CSS and metadata. The home page and footer render as Server Components. The page passes server-rendered sections through the motion and preview providers as children. Client boundaries handle navigation, dialogs, FAQs, mode selection and motion. Build-time content includes the footer year, so a fresh build picks up a new year.
 
@@ -11,6 +11,31 @@ The App Router root layout imports local fonts, CSS and metadata. The home page 
 - `components/landing` owns mode artwork, match rendering, the commit graph, and preview flows.
 - `config/content.ts` centralizes the brand name, copy and typed mode definitions. Mode identifiers link cards, artwork and the setup picker. `config/match-preview.ts` defines the scripted match timing shared by the clock, editor and results.
 - `styles/globals.css` defines Tailwind theme tokens. Section styles are split by feature. Use `@/` for imports from `src`.
+
+## Authentication and profiles
+
+- Better Auth handles email/password authentication, password hashing, origin checks, HTTP-only session cookies and rate limiting. It stores accounts and sessions in PostgreSQL through the Prisma adapter. Its local HTTP cookies use SameSite and HTTP-only attributes, with Secure enabled for HTTPS. Sessions expire after seven days by default.
+- `/api/auth/[...all]` exposes registration, login, logout and session retrieval. The authentication URL and default Next.js binding are loopback-only during Phase 02. Trusted origins are limited to loopback hostnames on the configured protocol and port. Login and registration each allow five requests per minute, with shared per-path counters for direct local requests.
+- `config/password.ts` shares the 15–128 Unicode code-point policy and zxcvbn guessability checks between the registration form and Better Auth's server hook. Better Auth performs credential hashing and the k-anonymous Have I Been Pwned check. Unavailable breach checks reject registration with a retry message. The confirmation is validated during signup and discarded. Duplicate registrations never issue a session. In loopback development (`NODE_ENV=development`), an after hook checks Better Auth's returned identity against the unique persisted account and returns an explicit duplicate-email error if it differs. Production builds preserve Better Auth's generic responses and timing defenses. Existing passwords remain valid for login. Password change and reset routes are disabled; the reset configuration revokes existing sessions when that capability is enabled.
+- `lib/session.ts` retrieves the current session server-side. The dashboard and profile editor require both a valid session and a completed profile. Onboarding requires a valid session. The profile server action repeats the session check before each upsert.
+- `PlayerProfile` is a one-to-one record belonging to `User`. The server normalizes usernames to lowercase, validates the form with Zod and relies on a unique database constraint to resolve collisions. Only the session owner can write their profile. Profile pages receive only the data they need to display.
+- Registration creates an account before onboarding. A returning player without a profile is redirected to finish onboarding. The two preset avatars reuse the existing pixel sprites, and initials provide a fallback. Preferred language remains a player preference.
+- The profile action accepts a single JPEG, PNG or WebP upload no larger than 5 MiB. `lib/avatar-storage.ts` checks file signatures and decoded image metadata, bounds dimensions and pixels, and uses Sharp to center-crop and re-encode a 256 × 256 WebP with metadata removed. The Server Action body limit is 6 MB to accommodate multipart overhead. Images use generated filenames in the private local avatar directory, with only the filename stored on the profile. `/api/avatar/[filename]` serves only the signed-in owner's current image. Profile updates serialize per player and remove replaced files after the database transaction commits. A crash or filesystem error may leave an unreferenced file, which can be cleaned from storage during maintenance.
+- `PlayerProfile.skillClassification` is a server-controlled enum with Unranked as its database default. The migration discards self-reported experience values. Profile writes allow only editable fields and reject submitted classification and avatar reference fields. The optional First Commit assessment, competitive rankings and rating systems are deferred.
+- Prisma 7 uses a PostgreSQL driver adapter. Generated client files are ignored and generated by the dev, build and typecheck scripts. The checked-in SQL migration is applied with `pnpm db:migrate`. Docker Compose supplies a persistent local PostgreSQL volume.
+
+### Route access
+
+| Route                    | Signed out           | Signed in                                                        |
+| ------------------------ | -------------------- | ---------------------------------------------------------------- |
+| `/`                      | Landing page         | Landing page with dashboard links                                |
+| `/login`, `/register`    | Authentication forms | Redirect to `/dashboard`                                         |
+| `/onboarding`            | Redirect to `/login` | Onboarding if no profile, otherwise `/dashboard`                 |
+| `/dashboard`, `/profile` | Redirect to `/login` | Dashboard or editor if a profile exists, otherwise `/onboarding` |
+
+Profile editing uses `/profile`. Separate settings pages are deferred. `/settings/profile` and `/settings/account` return 404.
+
+The allowed Better Auth endpoints are `POST /api/auth/sign-up/email`, `POST /api/auth/sign-in/email`, `GET /api/auth/get-session` and `POST /api/auth/sign-out`. Anonymous session retrieval returns `null`, and signing out without a session is an idempotent operation. Other auth endpoints return 404. `GET /api/avatar/[filename]` requires a valid session and serves only the owner's current custom avatar. The `saveProfile` Server Action verifies the session independently of the page route and derives the profile owner from that session.
 
 ## Theme preference
 
@@ -26,7 +51,7 @@ One provider switches the contents of a single native dialog. Joining formats up
 
 ## Future boundaries
 
-The planned backend would live in a separate app and use NestJS, PostgreSQL and Prisma for durable accounts and results. Socket.IO would connect room members to server-owned match state. Redis could support transient room state and coordination. Agree on typed event contracts and reconnection semantics before creating a shared package.
+A planned multiplayer backend may live in a separate NestJS app and share PostgreSQL for durable results. Socket.IO would connect room members to server-owned match state. Redis could support transient room state and coordination. Agree on typed event contracts and reconnection semantics before creating a shared package.
 
 A future host would configure a private room, then invite players. The server would validate membership and own start times, deadlines, accepted submissions and rankings. The web client would render snapshots and updates and request a fresh snapshot after reconnecting. Browser timers and preview statuses must never decide a competitive outcome.
 

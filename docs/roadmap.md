@@ -1,6 +1,6 @@
 # outcode roadmap
 
-Only Phase 01 is implemented. All subsequent phases are proposed work. The order describes dependencies and carries no release dates.
+Phases 01 and 02 are implemented for local development. Phase 02 includes a minimal dashboard shell. The remaining phases are proposed work. The order describes dependencies and carries no release dates.
 
 | Phase    | Scope                                |
 | -------- | ------------------------------------ |
@@ -19,3 +19,5 @@ Only Phase 01 is implemented. All subsequent phases are proposed work. The order
 | Phase 13 | Testing and deployment               |
 
 Blind Code, Output Oracle, Pixel Perfect and Boss Battle are planned for later phases. Match history, analytics and progression depend on verified match results. Verify each phase independently.
+
+First Commit is a planned optional programming placement assessment to assign provisional skill classifications. It is separate from competitive rank, rating and progression.

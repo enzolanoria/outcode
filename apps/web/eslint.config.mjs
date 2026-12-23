@@ -4,7 +4,7 @@ import js from "@eslint/js";
 import hooks from "eslint-plugin-react-hooks";
 import ts from "typescript-eslint";
 export default defineConfig(
-  { ignores: [".next/**", "out/**", "next-env.d.ts"] },
+  { ignores: [".next/**", "out/**", "next-env.d.ts", "src/generated/prisma/**"] },
   js.configs.recommended,
   ts.configs.recommended,
   {
