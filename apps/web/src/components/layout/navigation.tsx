@@ -58,6 +58,7 @@ export function Navbar({
     if (!expanded) return;
     const close = () => setExpanded(false);
     const outside = (e: Event) => {
+      if (document.querySelector("dialog[open]")) return;
       if (e.target instanceof Node && !header.current?.contains(e.target)) close();
     };
     const media = window.matchMedia("(min-width: 801px)");

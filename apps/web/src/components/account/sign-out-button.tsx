@@ -8,12 +8,21 @@ export function SignOutButton({ className }: { className?: string }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
 
+  function requestSignOut() {
+    const request = new CustomEvent("outcode:before-sign-out", {
+      cancelable: true,
+      detail: { proceed: signOut },
+    });
+    if (window.dispatchEvent(request)) void signOut();
+  }
+
   async function signOut() {
     setPending(true);
     setError(false);
     try {
       const result = await authClient.signOut();
       if (result.error) throw new Error();
+      window.dispatchEvent(new Event("outcode:signed-out"));
       window.location.assign("/");
     } catch {
       setError(true);
@@ -23,7 +32,7 @@ export function SignOutButton({ className }: { className?: string }) {
 
   return (
     <div className={`sign-out ${className ?? ""}`}>
-      <Button variant="quiet" disabled={pending} onClick={signOut}>
+      <Button variant="quiet" disabled={pending} onClick={requestSignOut}>
         {pending ? "Signing out…" : "Sign Out"}
       </Button>
       {error && (

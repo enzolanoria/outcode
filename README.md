@@ -14,7 +14,7 @@ Room settings and code formatting run locally. The match preview uses fictional 
 
 Choose Create Account in the landing page header or hero to register with an email and password, then choose a unique username, display name, avatar, and preferred programming language to access a private dashboard. Profiles are editable and persisted in PostgreSQL. The auth session persists across reloads and ends when you sign out or it expires.
 
-Choose Cherry Bot, Pixel Fox, initials, or a custom JPEG, PNG or WebP image up to 5 MB. Custom images are previewed before saving and re-encoded as 256 × 256 WebP images with centered cropping and metadata removed. Animated images and images over 8,192 pixels per side or 32 megapixels are rejected. Skill classification starts at Unranked and is assigned by the server. Existing self-reported experience values migrate to Unranked. The optional First Commit placement assessment is planned for a future phase.
+Choose Cherry Bot, Pixel Fox, initials, or a custom JPEG, PNG or WebP image up to 5 MB. Custom images are previewed before saving and re-encoded as 256 × 256 WebP images with centered cropping and metadata removed. Animated images and images over 8,192 pixels per side or 32 megapixels are rejected. Skill classification starts at Unranked and is assigned by the server. Existing self-reported experience values migrate to Unranked. First Commit is available as an optional assessment preview, with scoring planned for Phase 03C.
 
 Authentication is restricted to loopback development until email verification and password recovery are implemented. Multiplayer and game execution remain previews.
 
@@ -22,7 +22,11 @@ New passwords must be 15–128 characters, match their confirmation, avoid accou
 
 ## Phase 03A — Player dashboard
 
-The private dashboard shows your saved avatar, display name, username, preferred language and skill classification, with access to profile editing, theme switching and sign-out. First Commit and the six game modes are labeled Coming Soon. Statistics and recent activity remain empty until gameplay and verified results are available.
+The private dashboard shows your saved avatar, display name, username, preferred language and skill classification, with access to profile editing, theme switching and sign-out. First Commit links to its assessment interface. The six game modes are labeled Coming Soon. Statistics and recent activity remain empty until gameplay and verified results are available.
+
+## Phase 03B — First Commit
+
+The optional assessment is available from the dashboard. Work through 10 questions sampled from a 20-question bank and review your answers. See [First Commit](docs/first-commit.md) for educational references, bank design, validation and limitations. Scoring is deferred.
 
 ## Local development
 
@@ -83,6 +87,6 @@ Next.js App Router, React, strict TypeScript, Tailwind CSS, Motion for React, Lu
 
 ## Roadmap
 
-Planned features include First Commit, private rooms, real-time matches, code execution, rankings and clubs. Email verification, password recovery, OAuth and advanced account management are future authentication improvements.
+Planned features include First Commit scoring, private rooms, real-time matches, code execution, rankings and clubs. Email verification, password recovery, OAuth and advanced account management are future authentication improvements.
 
 See the [roadmap](docs/roadmap.md), [architecture](docs/architecture.md) and [design system](docs/design-system.md).

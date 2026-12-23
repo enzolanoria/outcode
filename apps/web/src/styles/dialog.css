@@ -1,3 +1,8 @@
+html {
+  /* Keep the page width stable when an open dialog locks scrolling. */
+  scrollbar-gutter: stable;
+}
+
 html:has(dialog[open]) {
   overflow: hidden;
 }
@@ -133,6 +138,19 @@ dialog[open].closing::backdrop {
   font-size: 0.9375rem;
   padding-inline: 8px;
   white-space: normal;
+}
+
+.exit-dialog-intro .eyebrow {
+  margin-bottom: 16px;
+}
+
+.confirmation-actions {
+  display: grid;
+  gap: 12px;
+}
+
+.confirmation-actions .btn {
+  min-height: 48px;
 }
 @media (max-width: 455px) {
   .picker {

@@ -55,14 +55,17 @@ export default async function DashboardPage() {
               <span className="dashboard-icon">
                 <GitCommitHorizontal aria-hidden="true" size={26} />
               </span>
-              <span className="dashboard-status">Coming Soon</span>
+              <span className="dashboard-status">Optional assessment</span>
             </div>
             <h2 id="first-commit-heading">First Commit</h2>
             <p>
               An optional programming placement assessment to help establish your provisional skill
               classification.
             </p>
-            <p className="dashboard-note">The assessment will be available in a future phase.</p>
+            <p>Try 10 questions and review your answers. Scoring is coming in Phase 03C.</p>
+            <ButtonLink href="/first-commit">
+              Explore First Commit <ArrowUpRight aria-hidden="true" />
+            </ButtonLink>
           </section>
         </div>
 
