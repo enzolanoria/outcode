@@ -1,11 +1,11 @@
 "use client";
 import { createContext, useContext, useState, type ReactNode } from "react";
-import { ArrowRight, Check, Construction, LogIn, Plus } from "lucide-react";
+import { Check, Construction, LogIn, Plus } from "lucide-react";
 import { modes, type Mode } from "@/config/content";
 import { Button } from "@/components/ui/primitives";
 import { Dialog } from "@/components/ui/dialog";
 
-type Preview = "Sign In" | "Play Now" | "Create a Room" | "Join a Room" | Mode;
+type Preview = "Create a Room" | "Join a Room" | Mode;
 const PreviewContext = createContext<((value: Preview) => void) | null>(null);
 
 export function usePreview() {
@@ -88,28 +88,7 @@ function JoinPreview() {
 }
 
 function PreviewContent({ value }: { value: Preview }) {
-  const open = usePreview();
   switch (value) {
-    case "Sign In":
-      return (
-        <>
-          <p>
-            Accounts and sign-in are planned for a future release. You can explore the match preview
-            and game modes without an account.
-          </p>
-          <Button onClick={() => open("Play Now")}>
-            Explore room previews
-            <ArrowRight />
-          </Button>
-        </>
-      );
-    case "Play Now":
-      return (
-        <>
-          <p>Multiplayer is in development. Explore either room preview to see how it will work.</p>
-          <RoomActions />
-        </>
-      );
     case "Create a Room":
       return <RoomSetup />;
     case "Join a Room":

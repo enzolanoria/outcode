@@ -137,6 +137,6 @@ export const questions = [
   ],
   [
     `Is ${brandName} available to play yet?`,
-    "Not yet. This page previews the design and planned rules. Sign-in, multiplayer rooms, and code execution are still to come. There’s no announced release date.",
+    "Accounts and player profiles are available for local development. This page previews the planned game rules while multiplayer rooms and code execution are still in development.",
   ],
 ] as const;

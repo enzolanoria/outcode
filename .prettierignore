@@ -8,3 +8,5 @@ pnpm-lock.yaml
 .pnpm-store/
 **/next-env.d.ts
 .taste-skill/
+apps/web/src/generated/prisma/
+apps/web/storage/avatars/

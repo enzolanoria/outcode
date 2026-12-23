@@ -6,22 +6,48 @@ outcode is a multiplayer programming arena in development for students, friends 
 
 ## Phase 01 — Foundation and landing page
 
-Phase 01 includes a responsive landing page with the Cherry Protocol identity, dark and light themes, an 18-second scripted Code Rush match, six mode previews, FAQs and room and sign-in dialogs.
+Phase 01 includes a responsive landing page with the Cherry Protocol identity, dark and light themes, an 18-second scripted Code Rush match, six mode previews, FAQs and room preview dialogs.
 
-Room settings and code formatting run locally. Players are fictional, and accounts, multiplayer, code execution and server-side storage are pending. The site starts in dark mode and saves only the selected theme in browser storage.
+Room settings and code formatting run locally. The match preview uses fictional players. The site starts in dark mode and saves the selected theme in browser storage.
+
+## Phase 02 — Authentication and player profiles
+
+Choose Create Account in the landing page header or hero to register with an email and password, then choose a unique username, display name, avatar, and preferred programming language to access a private dashboard. Profiles are editable and persisted in PostgreSQL. The auth session persists across reloads and ends when you sign out or it expires.
+
+Choose Cherry Bot, Pixel Fox, initials, or a custom JPEG, PNG or WebP image up to 5 MB. Custom images are previewed before saving and re-encoded as 256 × 256 WebP images with centered cropping and metadata removed. Animated images and images over 8,192 pixels per side or 32 megapixels are rejected. Skill classification starts at Unranked and is assigned by the server. Existing self-reported experience values migrate to Unranked. The optional First Commit placement assessment is planned for a future phase.
+
+Authentication is restricted to loopback development until email verification and password recovery are implemented. Multiplayer and game execution remain previews.
+
+New passwords must be 15–128 characters, match their confirmation, avoid account information available during registration, and pass local guessability and breached-password checks. The strength meter uses zxcvbn-ts. Better Auth checks Have I Been Pwned using a five-character hash prefix, so registration requires an internet connection and fails safely if the service is unavailable. Successful registration directs players to sign in separately. Private loopback development shows an inline error for duplicate email addresses. Production builds retain Better Auth's enumeration-resistant signup responses. Existing passwords continue to work at login. Usernames are chosen later during onboarding; password changes and recovery are still unavailable.
 
 ## Local development
 
-Use Node.js 22.13 or newer and pnpm 11.25.0, as pinned in the root manifest. From this directory, run
+Use Node.js 22.13+ within the 22.x release line or Node.js 24+, pnpm 11.25.0 and Docker with Compose. From this directory, install the dependencies and copy the environment template.
 
 ```sh
 pnpm install
+cp apps/web/.env.example apps/web/.env
+```
+
+In PowerShell, `cp` is an alias for `Copy-Item`. Edit `apps/web/.env` and choose a local database password for `POSTGRES_PASSWORD` and the matching password in `DATABASE_URL`. Use a URL-safe password or percent-encode it in the URL. Generate a secret using the following command and paste it into `BETTER_AUTH_SECRET`.
+
+```sh
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+```
+
+Start PostgreSQL, apply the migration and launch the app.
+
+```sh
+docker compose --env-file apps/web/.env up -d --wait
+pnpm db:migrate
 pnpm dev
 ```
 
-If pnpm is unavailable, use `npx pnpm@11.25.0 install` and `npx pnpm@11.25.0 dev`. In Windows PowerShell, use `npx.cmd` if script execution is restricted.
+Open [127.0.0.1:3000](http://127.0.0.1:3000) or [localhost:3000](http://localhost:3000). Authentication accepts loopback hostnames using the same protocol and port as `BETTER_AUTH_URL`. Stay on one address during a session, since each hostname has its own cookies. Never publish your `.env` or expose this phase on a public host. The database is bound to loopback and its named volume preserves profiles between restarts. Stop it with `docker compose --env-file apps/web/.env down`.
 
-Open [localhost on port 3000](http://localhost:3000) or the address shown in the terminal. Phase 01 serves fonts locally and requires no environment variables or backend services.
+When updating an existing Phase 02 database, run `pnpm install` and `pnpm db:migrate` before restarting the app. The avatar directory `apps/web/storage/avatars` is created on first upload and ignored by Git. Set `OUTCODE_AVATAR_DIR` in `apps/web/.env` to use an alternate writable directory, preferably outside the repository. Back up that directory alongside PostgreSQL if you want to preserve uploaded avatars.
+
+If pnpm is unavailable, use `npx pnpm@11.25.0` in its place. In Windows PowerShell, use `npx.cmd` if script execution is restricted.
 
 | Root command        | Purpose                                               |
 | ------------------- | ----------------------------------------------------- |
@@ -32,10 +58,12 @@ Open [localhost on port 3000](http://localhost:3000) or the address shown in the
 | `pnpm format:check` | Check formatting without writing files                |
 | `pnpm build`        | Make the production build                             |
 | `pnpm start`        | Serve an existing production build                    |
+| `pnpm db:generate`  | Generate the Prisma client                            |
+| `pnpm db:migrate`   | Apply checked-in database migrations                  |
 
 ## Stack and structure
 
-Next.js App Router, React, strict TypeScript, Tailwind CSS, Motion for React, Lucide React and locally served Fontsource variable fonts. The pnpm workspace currently contains one app.
+Next.js App Router, React, strict TypeScript, Tailwind CSS, Motion for React, Lucide React, Fontsource variable fonts, Better Auth 1.7, Prisma 7, PostgreSQL 18 and Zod 4. The Prisma CLI and client use matching versions. The pnpm workspace currently contains one app.
 
 | Path                       | Responsibility                                      |
 | -------------------------- | --------------------------------------------------- |
@@ -45,10 +73,12 @@ Next.js App Router, React, strict TypeScript, Tailwind CSS, Motion for React, Lu
 | `apps/web/src/config`      | Typed mode catalog, FAQ, steps and navigation       |
 | `apps/web/src/hooks`       | Match preview clock and lifecycle                   |
 | `apps/web/src/styles`      | Theme, responsive layout and interaction styles     |
+| `apps/web/src/lib`         | Server database client, authentication and sessions |
+| `apps/web/prisma`          | Database schema and SQL migrations                  |
 | `docs`                     | Architecture, design system and phase plan          |
 
 ## Roadmap
 
-Planned features include authentication, profiles, a dashboard, private rooms, real-time matches, code execution, rankings and clubs.
+Planned features include the full dashboard, private rooms, real-time matches, code execution, rankings and clubs. Email verification, password recovery, OAuth and advanced account management are future authentication improvements.
 
 See the [roadmap](docs/roadmap.md), [architecture](docs/architecture.md) and [design system](docs/design-system.md).

@@ -4,6 +4,7 @@
 @import "./sections.css";
 @import "./modes.css";
 @import "./dialog.css";
+@import "./account.css";
 
 @theme static {
   --color-base: #210f18;
@@ -175,6 +176,7 @@ html:has(:focus-visible) {
 .icon-btn,
 .btn,
 .nav-actions,
+.hero-actions,
 .room-actions,
 nav {
   display: flex;
@@ -254,16 +256,16 @@ footer a:hover {
 .mode:active {
   transform: scale(0.97);
 }
-.room-actions {
+:is(.hero-actions, .room-actions) {
   gap: 16px;
   flex-wrap: wrap;
 }
-.room-actions .btn {
+:is(.hero-actions, .room-actions) .btn {
   height: 54px;
   min-width: 170px;
   font-size: 1rem;
 }
-.room-actions .primary {
+:is(.hero-actions, .room-actions) .primary {
   min-width: 192px;
 }
 .eyebrow {
@@ -335,13 +337,8 @@ footer a {
 .nav-actions .btn {
   font-size: 0.875rem;
 }
-.nav-actions .play {
+.nav-actions .account-link {
   padding-inline: 19px;
-  gap: 8px;
-}
-.play svg {
-  width: 15px;
-  height: 15px;
 }
 .menu-toggle,
 #mobile-nav {
@@ -418,15 +415,14 @@ footer a {
   .logo {
     width: 130px;
   }
-  .nav-actions .play {
+  .nav-actions .account-link {
     font-size: 0.8125rem;
     padding: 0 12px;
-    gap: 6px;
   }
-  .room-actions {
+  :is(.hero-actions, .room-actions) {
     gap: 10px;
   }
-  .room-actions .btn {
+  :is(.hero-actions, .room-actions) .btn {
     height: 50px;
     min-width: 0;
     flex: 1;
@@ -434,7 +430,7 @@ footer a {
     gap: 7px;
     font-size: 0.875rem;
   }
-  .room-actions .primary {
+  :is(.hero-actions, .room-actions) .primary {
     flex: 1.15;
   }
   .eyebrow {
@@ -444,22 +440,19 @@ footer a {
 }
 @media (max-width: 385px) {
   .logo {
-    width: min(33vw, 116px);
+    width: min(27vw, 116px);
   }
   .nav-actions {
     gap: 4px;
   }
-  .nav-actions .play {
-    padding: 0 10px;
+  .nav-actions .account-link {
+    padding: 0 8px;
   }
-  .play svg {
-    display: none;
-  }
-  .room-actions .btn {
+  :is(.hero-actions, .room-actions) .btn {
     padding: 0 5px;
     font-size: 0.8125rem;
   }
-  .room-actions .btn svg {
+  :is(.hero-actions, .room-actions) .btn svg {
     width: 16px;
   }
   .eyebrow {

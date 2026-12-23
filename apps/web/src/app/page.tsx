@@ -1,7 +1,7 @@
-import { ArrowDown } from "lucide-react";
+import { ArrowDown, ArrowRight } from "lucide-react";
 import { Navbar } from "@/components/layout/navigation";
 import { Footer } from "@/components/layout/footer";
-import { Container, Eyebrow } from "@/components/ui/primitives";
+import { ButtonLink, Container, Eyebrow } from "@/components/ui/primitives";
 import { Accordion } from "@/components/ui/accordion";
 import { MotionSettings, Reveal } from "@/components/ui/reveal";
 import { CommitGraph } from "@/components/landing/commit-graph";
@@ -10,8 +10,9 @@ import { Cherries, Skyline } from "@/components/landing/artwork";
 import { PreviewProvider, RoomActions } from "@/components/landing/previews";
 import { MatchPreview } from "@/components/landing/match-preview";
 import { steps, questions } from "@/config/content";
+import { getSession } from "@/lib/session";
 
-function Hero() {
+function Hero({ signedIn }: { signedIn: boolean }) {
   return (
     <section className="hero" aria-labelledby="headline">
       <Container className="hero-grid">
@@ -26,7 +27,15 @@ function Hero() {
             <span>together.</span> <span>Compete</span> <span>better.</span>
           </h1>
           <p>Turn coding into game night. Challenge your friends in real-time programming games.</p>
-          <RoomActions />
+          <div className="hero-actions">
+            <ButtonLink href={signedIn ? "/dashboard" : "/register"}>
+              {signedIn ? "Open Dashboard" : "Create Account"}
+              <ArrowRight />
+            </ButtonLink>
+            <ButtonLink variant="secondary" href={signedIn ? "#game-modes" : "/login"}>
+              {signedIn ? "Explore Game Modes" : "Sign In"}
+            </ButtonLink>
+          </div>
         </div>
         <MatchPreview />
       </Container>
@@ -64,7 +73,8 @@ function HowItWorks() {
   );
 }
 
-export default function Home() {
+export default async function Home() {
+  const signedIn = Boolean(await getSession());
   return (
     <MotionSettings>
       <PreviewProvider>
@@ -72,9 +82,9 @@ export default function Home() {
         <a className="skip" href="#main">
           Skip to content
         </a>
-        <Navbar />
+        <Navbar signedIn={signedIn} />
         <main id="main">
-          <Hero />
+          <Hero signedIn={signedIn} />
           <section className="section" id="game-modes">
             <Container>
               <Reveal className="modes-heading">

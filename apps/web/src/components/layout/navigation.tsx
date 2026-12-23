@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Menu, Moon, Play, Sun, X } from "lucide-react";
+import { Menu, Moon, Sun, X } from "lucide-react";
 import { navigation } from "@/config/content";
-import { Button, Container, IconButton, Logo } from "@/components/ui/primitives";
-import { usePreview } from "@/components/landing/previews";
+import { ButtonLink, Container, IconButton, Logo } from "@/components/ui/primitives";
+import { SignOutButton } from "@/components/account/sign-out-button";
 
 function ThemeToggle() {
   function toggleTheme() {
@@ -30,8 +30,7 @@ function ThemeToggle() {
   );
 }
 
-export function Navbar() {
-  const open = usePreview();
+export function Navbar({ signedIn }: { signedIn: boolean }) {
   const [expanded, setExpanded] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const header = useRef<HTMLElement>(null);
@@ -72,26 +71,23 @@ export function Navbar() {
         <Logo onClick={() => setExpanded(false)} />
         <nav aria-label="Main" className="desktop-links">
           {navigation.map((n) => (
-            <a key={n.href} href={n.href}>
+            <a key={n.href} href={`/${n.href}`}>
               {n.label}
             </a>
           ))}
         </nav>
         <div className="nav-actions">
           <ThemeToggle />
-          <Button variant="quiet" className="sign-in" onClick={() => open("Sign In")}>
-            Sign In
-          </Button>
-          <Button
-            className="play"
-            onClick={() => {
-              setExpanded(false);
-              open("Play Now");
-            }}
-          >
-            <Play fill="currentColor" />
-            Play Now
-          </Button>
+          {signedIn ? (
+            <SignOutButton className="sign-in" />
+          ) : (
+            <ButtonLink variant="quiet" className="sign-in" href="/login">
+              Sign In
+            </ButtonLink>
+          )}
+          <ButtonLink className="account-link" href={signedIn ? "/dashboard" : "/register"}>
+            {signedIn ? "Dashboard" : "Create Account"}
+          </ButtonLink>
           <IconButton
             ref={toggle}
             className="menu-toggle"
@@ -105,19 +101,17 @@ export function Navbar() {
         </div>
         <nav id="mobile-nav" aria-label="Mobile" hidden={!expanded}>
           {navigation.map((n) => (
-            <a key={n.href} href={n.href} onClick={() => setExpanded(false)}>
+            <a key={n.href} href={`/${n.href}`} onClick={() => setExpanded(false)}>
               {n.label}
             </a>
           ))}
-          <Button
-            variant="quiet"
-            onClick={() => {
-              collapse();
-              open("Sign In");
-            }}
-          >
-            Sign In
-          </Button>
+          {signedIn ? (
+            <SignOutButton />
+          ) : (
+            <a href="/login" onClick={() => setExpanded(false)}>
+              Sign In
+            </a>
+          )}
         </nav>
       </Container>
     </header>

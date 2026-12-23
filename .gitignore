@@ -19,3 +19,5 @@ next-env.d.ts
 .DS_Store
 Thumbs.db
 .taste-skill/
+apps/web/src/generated/prisma/
+apps/web/storage/avatars/

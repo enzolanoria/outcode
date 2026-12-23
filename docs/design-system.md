@@ -37,6 +37,12 @@ Success, danger and warning have separate values for each theme. Pair statuses w
 
 Use the shared buttons for actions and real anchors for navigation. Use one primary action per group. The dialog owns focus entry, containment, dismissal and restoration. Keep temporary actions explicitly labeled as previews. Never imply a room, session or submission was created.
 
+Account pages use the same semantic tokens, buttons, typography and responsive gutters. Form controls have visible labels, keyboard focus, inline validation feedback and pending states. Profile avatar options use native radios with the existing pixel sprites, initials, and custom square image previews. File selection has size and type guidance, visible errors, and an upload-in-progress indicator on save. Skill classification is a read-only profile detail. The dashboard presents saved profile details and labels planned gameplay clearly.
+
+The landing header and hero make Create Account the primary action for signed-out visitors, with Sign In available alongside it. Signed-in visitors can open their dashboard from either location. Room preview actions remain available in the closing section.
+
+Registration displays the password requirements, an estimated strength label and meter, confirmation, and visibility controls. Checklist entries use symbols and text alongside semantic status colors. Separate helper text explains the breached-password check, which runs at submission and provides feedback when unavailable. In private development, a duplicate email highlights the email field and displays an associated inline error with an icon.
+
 Button feedback lasts 160ms. Modal entry takes 220ms and exit 180ms. Hero lines enter 80ms apart. Section reveals use 520ms and graph strokes draw in 680ms. Favor transforms and opacity with the shared ease-out curve. Mode artwork responds to pointer hover and keyboard focus. A tap opens the same description and rules.
 
 ## Accessibility checks
