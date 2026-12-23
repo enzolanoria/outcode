@@ -337,3 +337,126 @@
     grid-template-columns: 1fr;
   }
 }
+
+.dashboard-display-name {
+  color: var(--color-ink);
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.dashboard-section {
+  margin-top: 40px;
+}
+
+.dashboard-section-heading,
+.dashboard-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.dashboard-section-heading h2 {
+  font-size: 1.75rem;
+  margin-bottom: 8px;
+}
+
+.dashboard-card-top {
+  width: 100%;
+}
+
+.dashboard-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-secondary);
+  color: var(--tint, var(--color-label));
+}
+
+.dashboard-status {
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  padding: 5px 10px;
+  font: 500 0.75rem/1.5 var(--font-mono);
+  color: var(--color-muted);
+}
+
+.first-commit-panel {
+  background: linear-gradient(140deg, var(--color-secondary), var(--color-surface) 75%);
+}
+
+.dashboard-note {
+  margin-top: auto;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-border);
+  width: 100%;
+  font-size: 0.875rem;
+}
+
+.dashboard-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 20px;
+}
+
+.dashboard-mode {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 20px;
+  gap: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.dashboard-mode h3 {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.dashboard-mode small {
+  color: var(--color-muted);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  margin-top: auto;
+}
+
+.dashboard-stat-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+.dashboard-stat-list div {
+  border-top: 1px solid var(--color-border);
+  padding-top: 12px;
+}
+
+.dashboard-stat-list dt {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+
+.dashboard-stat-list dd {
+  font: 600 1.5rem/1.5 var(--font-mono);
+}
+
+@media (max-width: 900px) {
+  .dashboard-mode-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .dashboard-mode-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -37,6 +37,10 @@ Profile editing uses `/profile`. Separate settings pages are deferred. `/setting
 
 The allowed Better Auth endpoints are `POST /api/auth/sign-up/email`, `POST /api/auth/sign-in/email`, `GET /api/auth/get-session` and `POST /api/auth/sign-out`. Anonymous session retrieval returns `null`, and signing out without a session is an idempotent operation. Other auth endpoints return 404. `GET /api/avatar/[filename]` requires a valid session and serves only the owner's current custom avatar. The `saveProfile` Server Action verifies the session independently of the page route and derives the profile owner from that session.
 
+## Phase 03A dashboard
+
+The authenticated dashboard renders saved player identity and skill classification through `requireProfile()`. It reuses the profile avatar, account navigation, theme preference, sign-out control and shared mode catalog. First Commit and all six modes are explicitly labeled Coming Soon. Statistics show unavailable values and recent activity has an empty state until verified match results exist. The dashboard introduces no new storage or gameplay services.
+
 ## Theme preference
 
 Dark mode is the CSS default. A small script in the root layout checks `outcode-theme` before first paint. It may add `data-theme="light"` to the root, so hydration tolerates that attribute difference on `html`. The navigation button updates the attribute and saves the preference. Both icons and their accessible names follow the CSS selector. If storage is unavailable, switching still works until reload.

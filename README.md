@@ -20,6 +20,10 @@ Authentication is restricted to loopback development until email verification an
 
 New passwords must be 15–128 characters, match their confirmation, avoid account information available during registration, and pass local guessability and breached-password checks. The strength meter uses zxcvbn-ts. Better Auth checks Have I Been Pwned using a five-character hash prefix, so registration requires an internet connection and fails safely if the service is unavailable. Successful registration directs players to sign in separately. Private loopback development shows an inline error for duplicate email addresses. Production builds retain Better Auth's enumeration-resistant signup responses. Existing passwords continue to work at login. Usernames are chosen later during onboarding; password changes and recovery are still unavailable.
 
+## Phase 03A — Player dashboard
+
+The private dashboard shows your saved avatar, display name, username, preferred language and skill classification, with access to profile editing, theme switching and sign-out. First Commit and the six game modes are labeled Coming Soon. Statistics and recent activity remain empty until gameplay and verified results are available.
+
 ## Local development
 
 Use Node.js 22.13+ within the 22.x release line or Node.js 24+, pnpm 11.25.0 and Docker with Compose. From this directory, install the dependencies and copy the environment template.
@@ -79,6 +83,6 @@ Next.js App Router, React, strict TypeScript, Tailwind CSS, Motion for React, Lu
 
 ## Roadmap
 
-Planned features include the full dashboard, private rooms, real-time matches, code execution, rankings and clubs. Email verification, password recovery, OAuth and advanced account management are future authentication improvements.
+Planned features include First Commit, private rooms, real-time matches, code execution, rankings and clubs. Email verification, password recovery, OAuth and advanced account management are future authentication improvements.
 
 See the [roadmap](docs/roadmap.md), [architecture](docs/architecture.md) and [design system](docs/design-system.md).

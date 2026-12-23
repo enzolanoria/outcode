@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
-import { ArrowRight, Pencil } from "lucide-react";
+import { ArrowUpRight, BarChart3, GitCommitHorizontal, History, Pencil } from "lucide-react";
 import { ProfileAvatar } from "@/components/account/profile-avatar";
 import { ButtonLink, Container, Eyebrow } from "@/components/ui/primitives";
+import { modes } from "@/config/content";
 import { skills, languages } from "@/config/profile";
 import { requireProfile } from "@/lib/session";
 
@@ -15,7 +16,8 @@ export default async function DashboardPage() {
       <Container>
         <Eyebrow>Player dashboard</Eyebrow>
         <h1>Welcome, {profile.displayName}.</h1>
-        <p>Your outcode profile is ready.</p>
+        <p>Your home for coding practice and future matches.</p>
+
         <div className="dashboard-grid">
           <section className="dashboard-panel" aria-labelledby="profile-heading">
             <h2 id="profile-heading">Your profile</h2>
@@ -26,7 +28,7 @@ export default async function DashboardPage() {
                 imageSrc={profile.avatarFile ? `/api/avatar/${profile.avatarFile}` : null}
               />
               <div>
-                <h3>{profile.displayName}</h3>
+                <p className="dashboard-display-name">{profile.displayName}</p>
                 <p>@{profile.username}</p>
               </div>
             </div>
@@ -41,19 +43,92 @@ export default async function DashboardPage() {
               </div>
             </dl>
             <ButtonLink href="/profile" variant="secondary">
-              <Pencil /> Edit profile
+              <Pencil aria-hidden="true" /> Edit profile
             </ButtonLink>
           </section>
-          <section className="dashboard-panel" aria-labelledby="arena-heading">
-            <Eyebrow>Coming soon</Eyebrow>
-            <h2 id="arena-heading">The arena</h2>
+
+          <section
+            className="dashboard-panel first-commit-panel"
+            aria-labelledby="first-commit-heading"
+          >
+            <div className="dashboard-card-top">
+              <span className="dashboard-icon">
+                <GitCommitHorizontal aria-hidden="true" size={26} />
+              </span>
+              <span className="dashboard-status">Coming Soon</span>
+            </div>
+            <h2 id="first-commit-heading">First Commit</h2>
             <p>
-              Multiplayer rooms and playable challenges are in development. Explore the planned game
-              modes in the meantime.
+              An optional programming placement assessment to help establish your provisional skill
+              classification.
             </p>
-            <ButtonLink href="/#game-modes">
-              Explore mode previews <ArrowRight />
+            <p className="dashboard-note">The assessment will be available in a future phase.</p>
+          </section>
+        </div>
+
+        <section className="dashboard-section" id="game-modes" aria-labelledby="modes-heading">
+          <div className="dashboard-section-heading">
+            <div>
+              <h2 id="modes-heading">Game modes</h2>
+              <p>Six planned ways to practice and play together.</p>
+            </div>
+            <ButtonLink href="/#game-modes" variant="quiet">
+              Explore rules <ArrowUpRight aria-hidden="true" />
             </ButtonLink>
+          </div>
+          <ul className="dashboard-mode-grid">
+            {modes.map((mode) => (
+              <li key={mode.id} className={`dashboard-mode ${mode.id}`}>
+                <div className="dashboard-card-top">
+                  <span className="dashboard-icon">
+                    <mode.icon aria-hidden="true" size={24} />
+                  </span>
+                  <span className="dashboard-status">Coming Soon</span>
+                </div>
+                <h3>{mode.name}</h3>
+                <p>{mode.description}</p>
+                <small>
+                  {mode.format} · {mode.style}
+                </small>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <div className="dashboard-grid dashboard-section">
+          <section className="dashboard-panel" aria-labelledby="stats-heading">
+            <span className="dashboard-icon">
+              <BarChart3 aria-hidden="true" size={24} />
+            </span>
+            <h2 id="stats-heading">Player statistics</h2>
+            <p>
+              No statistics available yet. Match statistics will appear when playable games and
+              verified results are available.
+            </p>
+            <dl className="dashboard-stat-list">
+              <div>
+                <dt>Matches played</dt>
+                <dd>—</dd>
+              </div>
+              <div>
+                <dt>Wins</dt>
+                <dd>—</dd>
+              </div>
+              <div>
+                <dt>Win rate</dt>
+                <dd>—</dd>
+              </div>
+            </dl>
+          </section>
+          <section className="dashboard-panel" aria-labelledby="activity-heading">
+            <span className="dashboard-icon">
+              <History aria-hidden="true" size={24} />
+            </span>
+            <h2 id="activity-heading">Recent activity</h2>
+            <p>
+              No match activity yet. Your completed matches will appear here when gameplay becomes
+              available.
+            </p>
           </section>
         </div>
       </Container>
