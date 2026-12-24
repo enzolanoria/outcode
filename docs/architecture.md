@@ -45,6 +45,14 @@ The authenticated dashboard renders saved player identity and skill classificati
 
 The authenticated /first-commit route and its begin and submit server actions require a completed profile and use the server session to identify the player. A unique FirstCommitAttempt record per profile stores the server-selected question and choice snapshot, including the private answer mapping. The client receives only rendering fields and the attempt ID, and submits a list of question/choice IDs. Completion validates the exact authorized set, calculates integer score units, and uses a conditional update inside a PostgreSQL transaction to persist answers, category counts, classification and completion time along with the profile classification. A repeated valid submission returns the first saved result. See [First Commit](first-commit.md) for the bank, security and test details.
 
+## Phase 04A multiplayer room domain
+
+`Room` and `RoomMember` persist private multiplayer lobbies in PostgreSQL alongside existing account and profile tables. Room codes use six characters from the canonical alphabet `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (omitting `0/O` and `1/I/L`), generated via `node:crypto` `randomInt(ROOM_CODE_ALPHABET.length)` and enforced by a unique index and SQL `CHECK` constraint. A partial unique index on `room_member(userId) WHERE status = 'active'` limits each player to one active room at a time.
+
+Waiting rooms expire after two hours of inactivity and Phase 04 staged (`in_progress`) rooms expire after one hour so abandoned sessions never trap players. Before creating or joining a room, `lib/rooms/service.ts` transactionally expires any elapsed room owned or occupied by the player, closing the room and releasing all active memberships (`status = 'left'`, `isReady = false`). All room mutations run inside `ReadCommitted` PostgreSQL transactions with a strict lock hierarchy — acting `"user"` row first (for create/join), then involved `"room"` rows sorted by `id ASC` using `FOR NO KEY UPDATE` — to serialize capacity checks, readiness transitions, host transfers, leaves, and expiry cleanup without deadlocks.
+
+Complete authorized room snapshots are assembled directly from current `PlayerProfile` rows on each read without exposing raw `avatarFile` names. `lib/rooms/rate-limit.ts` provides a lightweight in-memory fixed-window limiter for upcoming Phase 04B–04D room creation, join, and invite lookup endpoints; its state is process-local and resets on server restart.
+
 ## Theme preference
 
 Dark mode is the CSS default. A Next.js server-inserted script restores `outcode-theme` before first paint, outside the client-rendered React tree. It may add `data-theme="light"` to the root, so hydration tolerates that attribute difference on `html`. The navigation button updates the attribute and saves the preference. Both icons and their accessible names follow the CSS selector. If storage is unavailable, switching still works until reload.

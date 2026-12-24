@@ -107,6 +107,8 @@ model PlayerProfile {
   updatedAt           DateTime            @updatedAt
 
   firstCommitAttempt FirstCommitAttempt?
+  hostedRooms        Room[]
+  roomMemberships    RoomMember[]
 
   @@map("player_profile")
 }
@@ -124,4 +126,64 @@ model FirstCommitAttempt {
   createdAt           DateTime             @default(now())
 
   @@map("first_commit_attempt")
+}
+
+enum GameMode {
+  rush
+  hunt
+  relay
+  blind
+  oracle
+  pixel
+}
+
+enum RoomStatus {
+  waiting
+  in_progress
+  closed
+}
+
+enum RoomMemberStatus {
+  active
+  left
+  kicked
+}
+
+model Room {
+  id         String        @id @default(uuid())
+  code       String        @unique
+  name       String
+  mode       GameMode      @default(rush)
+  status     RoomStatus    @default(waiting)
+  maxPlayers Int           @default(4)
+  hostUserId String
+  host       PlayerProfile @relation(fields: [hostUserId], references: [userId], onDelete: Cascade)
+  startedAt  DateTime?
+  closedAt   DateTime?
+  expiresAt  DateTime
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  members RoomMember[]
+
+  @@index([status, expiresAt])
+  @@index([hostUserId])
+  @@map("room")
+}
+
+model RoomMember {
+  id        String           @id @default(uuid())
+  roomId    String
+  room      Room             @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  userId    String
+  player    PlayerProfile    @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  status    RoomMemberStatus @default(active)
+  isReady   Boolean          @default(false)
+  joinedAt  DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+
+  @@unique([roomId, userId])
+  @@index([roomId, status])
+  @@index([userId, status])
+  @@map("room_member")
 }
