@@ -109,6 +109,9 @@ model PlayerProfile {
   firstCommitAttempt FirstCommitAttempt?
   hostedRooms        Room[]
   roomMemberships    RoomMember[]
+  codeDrafts         CodeDraft[]
+  submissions        Submission[]
+  integrityEvents    IntegrityEvent[]
 
   @@map("player_profile")
 }
@@ -187,4 +190,214 @@ model RoomMember {
   @@index([roomId, status])
   @@index([userId, status])
   @@map("room_member")
+}
+
+enum ProblemDifficulty {
+  easy
+  medium
+  hard
+}
+
+enum SubmissionKind {
+  run
+  submit
+}
+
+enum SubmissionStatus {
+  queued
+  running
+  completed
+  failed
+}
+
+enum SubmissionVerdict {
+  accepted
+  wrong_answer
+  compilation_error
+  runtime_error
+  time_limit_exceeded
+  memory_limit_exceeded
+  internal_error
+}
+
+enum ExecutionJobStatus {
+  queued
+  leased
+  running
+  completed
+  failed
+  dead_letter
+}
+
+model Problem {
+  id               String            @id @default(uuid())
+  slug             String            @unique
+  title            String
+  difficulty       ProblemDifficulty
+  isPublished      Boolean           @default(false)
+  activeRevisionId String?           @unique
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  activeRevision  ProblemRevision?  @relation("ActiveProblemRevision", fields: [activeRevisionId], references: [id], onDelete: SetNull)
+  revisions       ProblemRevision[] @relation("ProblemRevisions")
+  drafts          CodeDraft[]
+  submissions     Submission[]
+  integrityEvents IntegrityEvent[]
+
+  @@index([isPublished, difficulty])
+  @@map("problem")
+}
+
+model ProblemRevision {
+  id                String   @id @default(uuid())
+  problemId         String
+  version           Int
+  statementMd       String
+  constraintsMd     String
+  starterCode       Json
+  baseTimeLimitMs   Int      @default(2000)
+  baseMemoryLimitKb Int      @default(262144)
+  createdAt         DateTime @default(now())
+
+  problem         Problem           @relation("ProblemRevisions", fields: [problemId], references: [id], onDelete: Cascade)
+  activeFor       Problem?          @relation("ActiveProblemRevision")
+  testCases       ProblemTestCase[]
+  submissions     Submission[]
+
+  @@unique([problemId, version])
+  @@unique([id, problemId])
+  @@map("problem_revision")
+}
+
+model ProblemTestCase {
+  id                String   @id @default(uuid())
+  problemRevisionId String
+  orderIndex        Int
+  input             String
+  expectedOutput    String
+  isHidden          Boolean  @default(false)
+  createdAt         DateTime @default(now())
+
+  problemRevision ProblemRevision        @relation(fields: [problemRevisionId], references: [id], onDelete: Cascade)
+  caseResults     SubmissionCaseResult[]
+
+  @@unique([problemRevisionId, orderIndex])
+  @@index([problemRevisionId, isHidden, orderIndex])
+  @@map("problem_test_case")
+}
+
+model CodeDraft {
+  id         String   @id @default(uuid())
+  userId     String
+  problemId  String
+  matchId    String?
+  scopeKey   String
+  language   Language
+  sourceCode String
+  revision   Int      @default(1)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  player  PlayerProfile @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  problem Problem       @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, problemId, scopeKey, language])
+  @@index([userId, updatedAt])
+  @@map("code_draft")
+}
+
+model Submission {
+  id                String             @id @default(uuid())
+  userId            String
+  problemId         String
+  problemRevisionId String
+  matchId           String?
+  kind              SubmissionKind
+  language          Language
+  sourceCode        String
+  customInput       String?
+  clientRequestId   String?
+  evaluationConfig  Json
+  status            SubmissionStatus   @default(queued)
+  verdict           SubmissionVerdict?
+  passedCount       Int                @default(0)
+  totalCount        Int                @default(0)
+  hiddenPassedCount Int                @default(0)
+  hiddenTotalCount  Int                @default(0)
+  runtimeMs         Int?
+  memoryKb          Int?
+  compileOutput     String?
+  createdAt         DateTime           @default(now())
+  completedAt       DateTime?
+
+  player          PlayerProfile          @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  problem         Problem                @relation(fields: [problemId], references: [id], onDelete: Restrict)
+  problemRevision ProblemRevision        @relation(fields: [problemRevisionId, problemId], references: [id, problemId], onDelete: Restrict)
+  caseResults     SubmissionCaseResult[]
+  executionJob    ExecutionJob?
+
+  @@index([userId, status, kind])
+  @@index([userId, problemId, createdAt])
+  @@index([kind, createdAt])
+  @@map("submission")
+}
+
+model SubmissionCaseResult {
+  id           String            @id @default(uuid())
+  submissionId String
+  testCaseId   String?
+  orderIndex   Int
+  isHidden     Boolean
+  status       SubmissionVerdict
+  runtimeMs    Int?
+  memoryKb     Int?
+  stdout       String?
+  stderr       String?
+  createdAt    DateTime          @default(now())
+
+  submission Submission       @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  testCase   ProblemTestCase? @relation(fields: [testCaseId], references: [id], onDelete: SetNull)
+
+  @@unique([submissionId, orderIndex])
+  @@map("submission_case_result")
+}
+
+model ExecutionJob {
+  id             String             @id @default(uuid())
+  submissionId   String             @unique
+  status         ExecutionJobStatus @default(queued)
+  attemptCount   Int                @default(0)
+  maxAttempts    Int                @default(3)
+  leaseOwner     String?
+  leaseToken     String?            @unique
+  leaseExpiresAt DateTime?
+  nextRunAt      DateTime           @default(now())
+  lastError      String?
+  startedAt      DateTime?
+  completedAt    DateTime?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextRunAt, leaseExpiresAt])
+  @@map("execution_job")
+}
+
+model IntegrityEvent {
+  id        String   @id @default(uuid())
+  userId    String
+  problemId String
+  matchId   String?
+  eventType String
+  metadata  Json
+  createdAt DateTime @default(now())
+
+  player  PlayerProfile @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  problem Problem       @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  @@index([userId, problemId, createdAt])
+  @@index([matchId, createdAt])
+  @@map("integrity_event")
 }

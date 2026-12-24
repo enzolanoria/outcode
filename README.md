@@ -48,6 +48,12 @@ Phase 05 adds live Socket.IO synchronization, multi-tab player presence, server-
 
 Live gameplay and code execution remain planned for Phase 06 and beyond.
 
+## Phase 06A — Problem domain, versioned schema, and execution boundary
+
+Phase 06A adds the strictly additive PostgreSQL schema for versioned coding problems, immutable revisions, public/hidden test cases, scoped drafts, idempotent submissions, lease-fenced execution jobs, and integrity events (`20261224203000_phase_06a_execution_domain`), along with 4 original curated problems (Python 3, C++, JavaScript), an idempotent `pnpm db:seed` command, and a server-only `ExecutionEngine` adapter interface.
+
+Real code execution remains **disabled by default** (`EXECUTION_ENGINE=disabled`, `EXECUTION_PUBLIC_ENABLED=false`). Phase 06 development proceeds mock-first using a development/test-only mock adapter (blocked in production and whenever public execution is enabled). Live code execution and isolated sandbox verification (dedicated Linux VM/host or approved execution backend passing resource, filesystem, environment, and network isolation probes) remain outstanding requirements before real user code execution can be enabled.
+
 ## Local development
 
 Use Node.js 22.13+ within the 22.x release line or Node.js 24+, pnpm 11.25.0 and Docker with Compose. From this directory, install the dependencies and copy the environment template.
@@ -100,6 +106,7 @@ If pnpm is unavailable, use `npx pnpm@11.25.0` in its place. In Windows PowerShe
 | `pnpm start:realtime` | Serve the compiled production realtime server only               |
 | `pnpm db:generate`    | Generate the Prisma client                                       |
 | `pnpm db:migrate`     | Apply checked-in database migrations                             |
+| `pnpm db:seed`        | Idempotently seed curated Phase 06 starter problems              |
 
 ## Stack and structure
 

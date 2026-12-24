@@ -18,7 +18,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "db:generate": "pnpm --filter @outcode/web db:generate",
-    "db:migrate": "pnpm --filter @outcode/web db:migrate"
+    "db:migrate": "pnpm --filter @outcode/web db:migrate",
+    "db:seed": "pnpm --filter @outcode/web db:seed"
   },
   "devDependencies": {
     "prettier": "^3.6.2"
