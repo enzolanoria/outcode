@@ -22,6 +22,7 @@ type SocketData = {
   roomCode: string;
   clientIp: string;
   clockLimiter: ReturnType<typeof createFixedWindowLimiter>;
+  releasePending?: () => void;
 };
 
 type TypedSocket = Socket<
@@ -53,7 +54,27 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
 
   const socketsByUser = new Map<string, Set<string>>();
   const socketsByIp = new Map<string, Set<string>>();
+  const pendingSocketsByUser = new Map<string, number>();
+  const pendingSocketsByIp = new Map<string, number>();
   const connectedRooms = new Set<string>();
+
+  function incrementPending(map: Map<string, number>, key: string) {
+    map.set(key, (map.get(key) ?? 0) + 1);
+  }
+
+  function decrementPending(map: Map<string, number>, key: string) {
+    const next = (map.get(key) ?? 0) - 1;
+    if (next <= 0) map.delete(key);
+    else map.set(key, next);
+  }
+
+  function activeAndPendingCount(
+    activeMap: Map<string, Set<string>>,
+    pendingMap: Map<string, number>,
+    key: string,
+  ): number {
+    return (activeMap.get(key)?.size ?? 0) + (pendingMap.get(key) ?? 0);
+  }
 
   let revalidateTimer: ReturnType<typeof setInterval> | null = null;
   let revalidating = false;
@@ -113,8 +134,7 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
       }
 
       const ip = resolveClientIp(req);
-      const ipSockets = socketsByIp.get(ip);
-      if (ipSockets && ipSockets.size >= config.maxSocketsPerIp) {
+      if (activeAndPendingCount(socketsByIp, pendingSocketsByIp, ip) >= config.maxSocketsPerIp) {
         callback("Too many active connections", false);
         return;
       }
@@ -199,25 +219,32 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
         version: notif.version,
         reason: notif.type === "room_expired" ? "expired" : "closed",
       });
-      for (const sock of getRoomSockets(notif.roomCode)) {
-        sock.disconnect(true);
-      }
+      const roomSockets = getRoomSockets(notif.roomCode);
+      // Clear presence before disconnecting so synchronous disconnect handlers do not emit
+      // spurious "reconnecting" states or allocate grace timers for a closed room.
       presence.clearRoom(notif.roomCode);
       connectedRooms.delete(notif.roomCode);
+      for (const sock of roomSockets) {
+        sock.disconnect(true);
+      }
       return;
     }
 
     if (notif.type === "member_kicked" && notif.targetUserId) {
-      for (const sock of getRoomSockets(notif.roomCode)) {
-        if (sock.data.userId === notif.targetUserId) {
-          sock.emit("room:kicked", {
-            roomCode: notif.roomCode,
-            version: notif.version,
-          });
-          sock.disconnect(true);
-        }
+      const targetSockets = getRoomSockets(notif.roomCode).filter(
+        (sock) => sock.data.userId === notif.targetUserId,
+      );
+      for (const sock of targetSockets) {
+        sock.emit("room:kicked", {
+          roomCode: notif.roomCode,
+          version: notif.version,
+        });
       }
+      // Remove member from presence before disconnecting to prevent a brief "reconnecting" flash.
       presence.removeMember(notif.roomCode, notif.targetUserId);
+      for (const sock of targetSockets) {
+        sock.disconnect(true);
+      }
       io.to(roomChannel).emit("room:changed", {
         roomCode: notif.roomCode,
         version: notif.version,
@@ -227,12 +254,13 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
     }
 
     if (notif.type === "member_left" && notif.actorUserId) {
-      for (const sock of getRoomSockets(notif.roomCode)) {
-        if (sock.data.userId === notif.actorUserId) {
-          sock.disconnect(true);
-        }
-      }
+      const leavingSockets = getRoomSockets(notif.roomCode).filter(
+        (sock) => sock.data.userId === notif.actorUserId,
+      );
       presence.removeMember(notif.roomCode, notif.actorUserId);
+      for (const sock of leavingSockets) {
+        sock.disconnect(true);
+      }
       io.to(roomChannel).emit("room:changed", {
         roomCode: notif.roomCode,
         version: notif.version,
@@ -281,8 +309,9 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
     },
   });
 
-  // Handshake middleware: verify single-use HMAC ticket, active session, room membership, and user cap.
+  // Handshake middleware: verify single-use HMAC ticket, active session, room membership, and caps.
   io.use(async (socket, next) => {
+    let releasePending: (() => void) | null = null;
     try {
       const token =
         typeof socket.handshake.auth?.token === "string" ? socket.handshake.auth.token : null;
@@ -298,11 +327,35 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
         return;
       }
 
-      const userSockets = socketsByUser.get(userId);
-      if (userSockets && userSockets.size >= config.maxSocketsPerUser) {
+      const clientIp = resolveClientIp(socket.request);
+      // Reserve per-IP and per-user capacity atomically before awaiting DB authorization
+      // so concurrent handshakes cannot bypass connection limits.
+      if (
+        activeAndPendingCount(socketsByIp, pendingSocketsByIp, clientIp) >= config.maxSocketsPerIp
+      ) {
         next(new Error("too_many_connections"));
         return;
       }
+      if (
+        activeAndPendingCount(socketsByUser, pendingSocketsByUser, userId) >=
+        config.maxSocketsPerUser
+      ) {
+        next(new Error("too_many_connections"));
+        return;
+      }
+
+      incrementPending(pendingSocketsByIp, clientIp);
+      incrementPending(pendingSocketsByUser, userId);
+
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        decrementPending(pendingSocketsByIp, clientIp);
+        decrementPending(pendingSocketsByUser, userId);
+      };
+      releasePending = release;
+      socket.conn.once("close", release);
 
       const authz = await verifyActiveSessionAndMembership(pool, {
         userId,
@@ -310,7 +363,14 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
         roomCode,
       });
       if (!authz.ok) {
+        release();
         next(new Error(authz.reason));
+        return;
+      }
+
+      if (socket.conn.readyState === "closed") {
+        release();
+        next(new Error("disconnected"));
         return;
       }
 
@@ -320,12 +380,14 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
         userId,
         sessionId,
         roomCode,
-        clientIp: resolveClientIp(socket.request),
+        clientIp,
         clockLimiter: createFixedWindowLimiter({ windowMs: 10_000, max: 10, maxKeys: 4 }),
+        releasePending: release,
       };
 
       next();
     } catch {
+      releasePending?.();
       next(new Error("auth_error"));
     }
   });
@@ -333,6 +395,8 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
   io.on("connection", (socket) => {
     const { userId, roomCode } = socket.data;
     trackSocket(socket);
+    socket.data.releasePending?.();
+    socket.data.releasePending = undefined;
     void socket.join(socketRoomKey(roomCode));
     presence.connect(roomCode, userId, socket.id);
 
@@ -341,6 +405,8 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
       try {
         const activeIds = await getActiveRoomMemberIds(pool, roomCode);
         if (!activeIds.includes(userId)) {
+          // Remove from presence before disconnecting so rejected races never leave ghost status.
+          presence.removeMember(roomCode, userId);
           ack({ ok: false, reason: "not_member" });
           socket.disconnect(true);
           return;
@@ -436,12 +502,15 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
                   reason: authz.reason === "room_expired" ? "expired" : "closed",
                 });
               }
-              sock.disconnect(true);
             }
             if (authz.reason === "room_closed" || authz.reason === "room_expired") {
               presence.clearRoom(group.roomCode);
+              connectedRooms.delete(group.roomCode);
             } else if (authz.reason === "kicked" || authz.reason === "not_member") {
               presence.removeMember(group.roomCode, group.userId);
+            }
+            for (const sock of group.sockets) {
+              sock.disconnect(true);
             }
           }
         } catch {
@@ -498,6 +567,8 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
       await pool.end().catch(() => {});
       socketsByUser.clear();
       socketsByIp.clear();
+      pendingSocketsByUser.clear();
+      pendingSocketsByIp.clear();
       connectedRooms.clear();
     },
   };

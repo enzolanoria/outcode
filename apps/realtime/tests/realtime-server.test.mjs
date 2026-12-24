@@ -469,6 +469,138 @@ test(
           await rateLimitedServer.stop();
         }
       });
+
+      await t.test(
+        "audit regressions: concurrent per-user/per-IP caps, zero spurious reconnecting frames, and clean subscribe race rejection",
+        async () => {
+          // 1. Concurrent per-user cap (maxSocketsPerUser = 2): 6 simultaneous handshakes admit at most 2,
+          //    and pending reservations are released cleanly so subsequent connections succeed after close.
+          const grace = await seedPlayer("grace");
+          const heidi = await seedPlayer("heidi");
+          const ivan = await seedPlayer("ivan");
+          const regRoom = "AUD5R2";
+          const regRoomId = await seedRoom(regRoom, grace.userId, [
+            grace.userId,
+            heidi.userId,
+            ivan.userId,
+          ]);
+
+          const burstUser = await Promise.allSettled(
+            Array.from({ length: 6 }, () => connectSocket(url, { token: mint(grace, regRoom) })),
+          );
+          const userOk = burstUser.filter((r) => r.status === "fulfilled").map((r) => r.value);
+          assert.equal(userOk.length, 2);
+          for (const s of userOk) s.close();
+          await delay(60);
+
+          // Pending reservations must not leak: 2 fresh connections succeed immediately after close.
+          const afterClose = await Promise.all([
+            connectSocket(url, { token: mint(grace, regRoom) }),
+            connectSocket(url, { token: mint(grace, regRoom) }),
+          ]);
+          openSockets.push(...afterClose);
+          assert.equal(afterClose.length, 2);
+          afterClose[1].close();
+          await delay(40);
+          const graceSock = afterClose[0];
+          await subscribeRoom(graceSock);
+
+          // 2. Concurrent per-IP cap (maxSocketsPerIp = 2) on dedicated server instance.
+          const ipCapServer = createRealtimeServer({
+            host: "127.0.0.1",
+            port: 0,
+            databaseUrl,
+            realtimeTokenSecret: secret,
+            allowedOrigins: [allowedOrigin],
+            maxSocketsPerUser: 10,
+            maxSocketsPerIp: 2,
+            handshakeRateWindowMs: 60_000,
+            handshakeRateMaxPerIp: 100,
+            idleRevalidateMs: 60_000,
+            reconnectGraceMs: 200,
+            replayGuardMaxEntries: 100,
+          });
+          try {
+            const boundIp = await ipCapServer.start();
+            const ipUrl = `http://${boundIp.host}:${boundIp.port}`;
+            const burstIp = await Promise.allSettled(
+              Array.from({ length: 6 }, () =>
+                connectSocket(ipUrl, { token: mint(heidi, regRoom) }),
+              ),
+            );
+            const ipOk = burstIp.filter((r) => r.status === "fulfilled").map((r) => r.value);
+            assert.equal(ipOk.length, 2);
+            for (const s of ipOk) s.close();
+            await delay(60);
+            // Verify failed/closed attempts released IP pending reservations cleanly.
+            const ipRetry = await connectSocket(ipUrl, { token: mint(heidi, regRoom) });
+            assert.equal(ipRetry.connected, true);
+            ipRetry.close();
+          } finally {
+            await ipCapServer.stop();
+          }
+
+          // 3. Kicking Heidi emits ZERO spurious "reconnecting" presence frames to Grace.
+          const heidiSock = await connectSocket(url, { token: mint(heidi, regRoom) });
+          openSockets.push(heidiSock);
+          await subscribeRoom(heidiSock);
+          await delay(40);
+
+          const presenceOnKick = [];
+          const onKickPresence = (ev) => presenceOnKick.push(ev);
+          graceSock.on("room:presence", onKickPresence);
+
+          await db.query(
+            'UPDATE "room_member" SET "status"=\'kicked\' WHERE "roomId"=$1 AND "userId"=$2',
+            [regRoomId, heidi.userId],
+          );
+          await db.query("SELECT pg_notify($1, $2)", [
+            REALTIME_PG_CHANNEL,
+            JSON.stringify({
+              roomCode: regRoom,
+              version: 2,
+              type: "member_kicked",
+              actorUserId: grace.userId,
+              targetUserId: heidi.userId,
+              emittedAtMs: Date.now(),
+            }),
+          ]);
+          await delay(120);
+          graceSock.off("room:presence", onKickPresence);
+
+          assert.equal(
+            presenceOnKick.some((ev) => ev.members[heidi.userId] === "reconnecting"),
+            false,
+          );
+          assert.equal(presenceOnKick.length, 1);
+          assert.equal(heidi.userId in presenceOnKick[0].members, false);
+
+          // 4. Race kick between io.use and room:subscribe removes Ivan cleanly with ZERO ghost "reconnecting" frame.
+          const ivanSock = await connectSocket(url, { token: mint(ivan, regRoom) });
+          openSockets.push(ivanSock);
+          await delay(40);
+
+          const presenceOnRaceReject = [];
+          const onRacePresence = (ev) => presenceOnRaceReject.push(ev);
+          graceSock.on("room:presence", onRacePresence);
+
+          await db.query(
+            'UPDATE "room_member" SET "status"=\'kicked\' WHERE "roomId"=$1 AND "userId"=$2',
+            [regRoomId, ivan.userId],
+          );
+          const subRes = await subscribeRoom(ivanSock);
+          await delay(100);
+          graceSock.off("room:presence", onRacePresence);
+
+          assert.deepEqual(subRes, { ok: false, reason: "not_member" });
+          assert.equal(
+            presenceOnRaceReject.some((ev) => ev.members[ivan.userId] === "reconnecting"),
+            false,
+          );
+          assert.equal(ivan.userId in server.presence.getSnapshot(regRoom).members, false);
+          graceSock.close();
+        },
+      );
     } finally {
       for (const s of openSockets) {
         if (s.connected) s.close();

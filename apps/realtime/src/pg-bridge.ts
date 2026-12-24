@@ -24,7 +24,13 @@ export type PgBridgeOptions = {
  */
 export function createPgNotificationBridge(options: PgBridgeOptions) {
   const clientFactory =
-    options.clientFactory ?? ((connectionString: string) => new pg.Client({ connectionString }));
+    options.clientFactory ??
+    ((connectionString: string) =>
+      new pg.Client({
+        connectionString,
+        keepAlive: true,
+        keepAliveInitialDelayMillis: 10_000,
+      }));
   const reconnectBaseMs = options.reconnectBaseMs ?? 500;
   const reconnectMaxMs = options.reconnectMaxMs ?? 5_000;
 

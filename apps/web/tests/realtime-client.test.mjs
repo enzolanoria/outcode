@@ -503,3 +503,101 @@ test("realtime unavailable (503) falls back cleanly to HTTP sync with unknown pr
   assert.equal(formatStagedElapsed(startedAt, startMs + 3_665_000, 0), "1:01:05");
   assert.equal(formatStagedElapsed(null, startMs, 0), null);
 });
+
+test("stalled room:subscribe acknowledgment times out safely to HTTP fallback and reconnects with a fresh ticket", async () => {
+  const timers = createFakeTimers();
+  let ticketCounter = 0;
+  const usedTokens = [];
+  const sockets = [];
+  let snapshotFetches = 0;
+
+  const controller = createRoomRealtimeController({
+    code: "K7M9P2",
+    pollIntervalMs: 2_500,
+    heartbeatIntervalMs: 30_000,
+    reconnectBaseMs: 1_000,
+    subscribeTimeoutMs: 4_000,
+    setTimeoutImpl: timers.setTimeoutImpl,
+    clearTimeoutImpl: timers.clearTimeoutImpl,
+    isMutating: () => false,
+    getSeq: () => 0,
+    getLatestVersion: () => 1,
+    createSocketImpl(_url, token) {
+      usedTokens.push(token);
+      const sock = createFakeSocket();
+      sockets.push(sock);
+      return sock;
+    },
+    async fetchImpl(url) {
+      if (url === "/api/realtime/token") {
+        ticketCounter += 1;
+        return {
+          status: 200,
+          headers: new globalThis.Headers(),
+          async json() {
+            return {
+              status: "ok",
+              token: `sub-timeout-ticket-${ticketCounter}`,
+              url: "http://127.0.0.1:4001",
+              roomCode: "K7M9P2",
+              version: 1,
+              expiresAt: "2026-12-25T00:00:00.000Z",
+            };
+          },
+        };
+      }
+      snapshotFetches += 1;
+      return {
+        status: 200,
+        headers: new globalThis.Headers(),
+        async json() {
+          return { status: "ok", snapshot: makeSnapshot(1) };
+        },
+      };
+    },
+    onSnapshot() {},
+    onTerminal() {
+      assert.fail("Unexpected terminal event");
+    },
+    onSyncIssueChange() {},
+    onStateChange() {},
+  });
+
+  controller.start();
+  await flushMicrotasks();
+
+  const sock1 = sockets[0];
+  sock1.trigger("connect");
+  const stalledSubAck = sock1.emitted.find((e) => e.event === "room:subscribe")?.args[0];
+  assert.ok(stalledSubAck);
+
+  // Fire the 4000ms subscribe timeout without invoking the ack callback.
+  assert.equal(timers.runDelay(4_000), true);
+  await flushMicrotasks();
+
+  assert.equal(sock1.isDisconnected(), true);
+  assert.equal(controller.getState().connectionState, "fallback");
+  assert.equal(resolveMemberPresence(controller.getState(), "alice"), "unknown");
+  assert.ok(snapshotFetches >= 1);
+
+  // A late ack from the timed-out socket must be ignored completely.
+  stalledSubAck({
+    ok: true,
+    data: {
+      roomCode: "K7M9P2",
+      presenceSeq: 1,
+      members: { alice: "online" },
+      bridgeHealthy: true,
+      serverTimeMs: Date.now(),
+    },
+  });
+  assert.equal(controller.getState().connectionState, "fallback");
+
+  // Reconnect timer fires and mints a fresh ticket (#2).
+  assert.equal(timers.runDelay(1_000), true);
+  await flushMicrotasks();
+  assert.deepEqual(usedTokens, ["sub-timeout-ticket-1", "sub-timeout-ticket-2"]);
+
+  controller.stop();
+  assert.equal(timers.scheduled.size, 0);
+});

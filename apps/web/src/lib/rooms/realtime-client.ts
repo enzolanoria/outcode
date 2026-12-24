@@ -52,6 +52,7 @@ export type RoomRealtimeControllerOptions = {
   reconnectBaseMs?: number;
   reconnectMaxMs?: number;
   tokenTimeoutMs?: number;
+  subscribeTimeoutMs?: number;
   onSnapshot: (snapshot: RoomSnapshot) => void;
   onTerminal: (outcome: RoomTerminalOutcome) => void;
   onSyncIssueChange: (issue: string | null) => void;
@@ -123,6 +124,7 @@ export function createRoomRealtimeController(options: RoomRealtimeControllerOpti
   const reconnectBaseMs = options.reconnectBaseMs ?? REALTIME_RECONNECT_BASE_MS;
   const reconnectMaxMs = options.reconnectMaxMs ?? REALTIME_RECONNECT_MAX_MS;
   const tokenTimeoutMs = options.tokenTimeoutMs ?? ROOM_POLL_TIMEOUT_MS;
+  const subscribeTimeoutMs = options.subscribeTimeoutMs ?? ROOM_POLL_TIMEOUT_MS;
 
   let stopped = false;
   let connecting = false;
@@ -135,6 +137,7 @@ export function createRoomRealtimeController(options: RoomRealtimeControllerOpti
   let activeSocket: RealtimeClientSocket | null = null;
   let tokenController: AbortController | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let subscribeTimer: ReturnType<typeof setTimeout> | null = null;
 
   let uiState: RoomRealtimeUiState = {
     connectionState: isOnline() ? "connecting" : "offline",
@@ -183,6 +186,13 @@ export function createRoomRealtimeController(options: RoomRealtimeControllerOpti
     }
   }
 
+  function clearSubscribeTimer() {
+    if (subscribeTimer !== null) {
+      clearTimeoutImpl(subscribeTimer);
+      subscribeTimer = null;
+    }
+  }
+
   function abortTokenRequest() {
     if (tokenController) {
       const controller = tokenController;
@@ -192,6 +202,7 @@ export function createRoomRealtimeController(options: RoomRealtimeControllerOpti
   }
 
   function teardownSocket() {
+    clearSubscribeTimer();
     subscribed = false;
     bridgeHealthy = false;
     lastPresenceSeq = -1;
@@ -346,8 +357,26 @@ export function createRoomRealtimeController(options: RoomRealtimeControllerOpti
         return;
       }
 
-      // Mandatory subscribe-before-snapshot ordering: subscribe first, then fetch latest snapshot.
+      // Mandatory subscribe-before-snapshot ordering with bounded ack timeout:
+      // if room:subscribe stalls, fall back safely to HTTP polling and schedule reconnect.
+      let subscribeSettled = false;
+      clearSubscribeTimer();
+      subscribeTimer = setTimeoutImpl(() => {
+        subscribeTimer = null;
+        if (subscribeSettled || stopped || activeSocket !== sock) return;
+        subscribeSettled = true;
+        teardownSocket();
+        enterDegradedMode(
+          isOnline() ? (hasConnectedOnce ? "reconnecting" : "fallback") : "offline",
+        );
+        poller.triggerNow();
+        scheduleReconnect();
+      }, subscribeTimeoutMs);
+
       sock.emit("room:subscribe", (response) => {
+        if (subscribeSettled) return;
+        subscribeSettled = true;
+        clearSubscribeTimer();
         if (stopped || activeSocket !== sock) return;
         if (!response?.ok) {
           if (response?.reason === "not_member") {
