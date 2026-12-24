@@ -35,11 +35,12 @@ export function createRoomPoller(options: RoomPollerOptions) {
   const clearTimeoutImpl = options.clearTimeoutImpl ?? globalThis.clearTimeout.bind(globalThis);
   const isHidden = options.isHidden ?? (() => false);
   const isOnline = options.isOnline ?? (() => true);
-  const baseIntervalMs = options.intervalMs ?? ROOM_POLL_INTERVAL_MS;
+  let currentIntervalMs = options.intervalMs ?? ROOM_POLL_INTERVAL_MS;
   const timeoutMs = options.timeoutMs ?? ROOM_POLL_TIMEOUT_MS;
 
   let stopped = false;
   let inFlight = false;
+  let pendingRefetch = false;
   let consecutiveFailures = 0;
   let timerId: PollerTimerId | null = null;
   let activeController: AbortController | null = null;
@@ -167,7 +168,14 @@ export function createRoomPoller(options: RoomPollerOptions) {
       if (activeController === controller) activeController = null;
       inFlight = false;
       if (!stopped && !isHidden() && !options.isMutating()) {
-        schedule(consecutiveFailures === 0 ? baseIntervalMs : nextPollDelayMs(consecutiveFailures));
+        if (pendingRefetch) {
+          pendingRefetch = false;
+          void pollNow();
+        } else {
+          schedule(
+            consecutiveFailures === 0 ? currentIntervalMs : nextPollDelayMs(consecutiveFailures),
+          );
+        }
       }
     }
   }
@@ -175,7 +183,29 @@ export function createRoomPoller(options: RoomPollerOptions) {
   return {
     start() {
       if (stopped || isHidden() || options.isMutating()) return;
-      schedule(baseIntervalMs);
+      schedule(currentIntervalMs);
+    },
+    setIntervalMs(nextMs: number) {
+      if (nextMs <= 0 || currentIntervalMs === nextMs) return;
+      currentIntervalMs = nextMs;
+      if (
+        !stopped &&
+        !inFlight &&
+        !isHidden() &&
+        !options.isMutating() &&
+        consecutiveFailures === 0
+      ) {
+        schedule(currentIntervalMs);
+      }
+    },
+    triggerNow() {
+      if (stopped || isHidden()) return;
+      if (inFlight || options.isMutating()) {
+        pendingRefetch = true;
+        return;
+      }
+      pendingRefetch = false;
+      void pollNow();
     },
     pauseForMutation() {
       clearScheduledTimer();
@@ -183,7 +213,14 @@ export function createRoomPoller(options: RoomPollerOptions) {
     },
     resumeAfterMutation() {
       if (stopped || isHidden() || options.isMutating()) return;
-      schedule(consecutiveFailures === 0 ? baseIntervalMs : nextPollDelayMs(consecutiveFailures));
+      if (pendingRefetch) {
+        pendingRefetch = false;
+        void pollNow();
+        return;
+      }
+      schedule(
+        consecutiveFailures === 0 ? currentIntervalMs : nextPollDelayMs(consecutiveFailures),
+      );
     },
     handleVisibilityChange() {
       if (stopped) return;
