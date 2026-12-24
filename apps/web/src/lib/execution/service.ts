@@ -195,6 +195,9 @@ function toSubmissionSnapshot(row: SubmissionDetailRow): SubmissionSnapshot {
     };
   });
 
+  const redactHiddenMetrics =
+    row.kind === "submit" && row.hiddenTotalCount > 0 && row.verdict !== "accepted";
+
   return {
     id: row.id,
     problemId: row.problemId,
@@ -214,8 +217,8 @@ function toSubmissionSnapshot(row: SubmissionDetailRow): SubmissionSnapshot {
       total: row.hiddenTotalCount,
       passed: row.hiddenPassedCount,
     },
-    runtimeMs: row.runtimeMs,
-    memoryKb: row.memoryKb,
+    runtimeMs: redactHiddenMetrics ? null : row.runtimeMs,
+    memoryKb: redactHiddenMetrics ? null : row.memoryKb,
     compileOutput: row.compileOutput,
     customInput: row.kind === "run" ? row.customInput : null,
     publicCaseResults,
@@ -230,6 +233,7 @@ export type CreateSubmissionResult =
   | { status: "idempotency_conflict" }
   | { status: "execution_disabled"; message: string }
   | { status: "not_found" }
+  | { status: "unsupported_language"; supportedLanguages: ExecutionLanguage[] }
   | { status: "concurrency_limit"; kind: SubmissionKind }
   | { status: "queue_full" };
 
@@ -269,6 +273,7 @@ export async function createSubmissionAndEnqueueJob(
         id: true,
         slug: true,
         title: true,
+        supportedLanguages: true,
         activeRevision: {
           select: {
             id: true,
@@ -282,6 +287,14 @@ export async function createSubmissionAndEnqueueJob(
 
     if (!problem?.activeRevision) {
       return { status: "not_found" as const };
+    }
+
+    const supported = problem.supportedLanguages as ExecutionLanguage[];
+    if (supported.length > 0 && !supported.includes(input.language)) {
+      return {
+        status: "unsupported_language" as const,
+        supportedLanguages: supported,
+      };
     }
 
     const payloadHash = computeSubmissionPayloadHash({
@@ -460,6 +473,8 @@ export async function listAuthorizedSubmissions(
 
   return rows.map((row) => {
     const meta = readExecutionMeta(row.evaluationConfig);
+    const redactHiddenMetrics =
+      row.kind === "submit" && row.hiddenTotalCount > 0 && row.verdict !== "accepted";
     return {
       id: row.id,
       problemId: row.problemId,
@@ -482,8 +497,8 @@ export async function listAuthorizedSubmissions(
         total: row.hiddenTotalCount,
         passed: row.hiddenPassedCount,
       },
-      runtimeMs: row.runtimeMs,
-      memoryKb: row.memoryKb,
+      runtimeMs: redactHiddenMetrics ? null : row.runtimeMs,
+      memoryKb: redactHiddenMetrics ? null : row.memoryKb,
       createdAt: row.createdAt.toISOString(),
       completedAt: row.completedAt ? row.completedAt.toISOString() : null,
     };

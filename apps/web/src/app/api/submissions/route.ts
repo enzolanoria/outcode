@@ -76,6 +76,14 @@ export async function POST(request: Request) {
       return jsonResponse({ status: "execution_disabled", error: result.message }, 503);
     case "not_found":
       return jsonResponse({ status: "not_found", error: "Problem not found." }, 404);
+    case "unsupported_language":
+      return jsonResponse(
+        {
+          status: "invalid",
+          error: `Selected language is not enabled for this problem. Supported: ${result.supportedLanguages.join(", ")}.`,
+        },
+        400,
+      );
     case "idempotency_conflict":
       return jsonResponse(
         {

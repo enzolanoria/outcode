@@ -546,6 +546,8 @@ test(
           assert.equal(snap.totalCount, 8);
           assert.deepEqual(snap.hiddenSummary, { total: 5, passed: 0 });
           assert.equal(snap.publicCaseResults.length, 3);
+          assert.equal(snap.runtimeMs, null);
+          assert.equal(snap.memoryKb, null);
 
           const serialized = JSON.stringify(aliceGetJson);
           assert.equal(serialized.includes("SECRET_HIDDEN_"), false);

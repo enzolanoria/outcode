@@ -27,7 +27,7 @@ const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) })
 try {
   const summary = await seedCuratedProblems(prisma);
   globalThis.console.log(
-    `[db:seed] problemsCreated=${summary.problemsCreated} revisionsCreated=${summary.revisionsCreated} testCasesCreated=${summary.testCasesCreated} problemsSkipped=${summary.problemsSkipped}`,
+    `[db:seed] tracks=${summary.tracksSynced} modules=${summary.modulesSynced} topics=${summary.topicsSynced} problemsCreated=${summary.problemsCreated} revisionsCreated=${summary.revisionsCreated} testCasesCreated=${summary.testCasesCreated} problemsSkipped=${summary.problemsSkipped} placements=${summary.placementsSynced} prerequisites=${summary.prerequisitesSynced}`,
   );
 } finally {
   await prisma.$disconnect();

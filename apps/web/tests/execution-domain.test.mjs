@@ -31,7 +31,10 @@ const {
   starterCodeSchema,
 } = await import("../src/config/execution.ts");
 
-const { CURATED_PROBLEMS } = await import("../src/lib/execution/problem-bank.ts");
+const { CURATED_PROBLEMS, CURATED_REFERENCE_SOLVERS } =
+  await import("../src/lib/execution/problem-bank.ts");
+const { CURRICULUM_TOPICS, LEARNING_TRACKS, PROBLEM_CURRICULUM_MAPPINGS } =
+  await import("../src/lib/execution/problems-data/curriculum.ts");
 const {
   createDisabledExecutionEngine,
   createMockExecutionEngine,
@@ -40,113 +43,32 @@ const {
   resolveExecutionEngineConfig,
 } = await import("../src/lib/execution/engine.ts");
 
-// Independent pure-JS reference solvers validating every curated test case.
-const REFERENCE_SOLVERS = {
-  "pair-signal"(input) {
-    const tokens = input.trim().split(/\s+/).map(Number);
-    const n = tokens[0];
-    const target = tokens[1];
-    const nums = tokens.slice(2, 2 + n);
-    const matches = [];
-    for (let i = 0; i < n; i++) {
-      for (let j = i + 1; j < n; j++) {
-        if (nums[i] + nums[j] === target) matches.push(`${i} ${j}`);
-      }
-    }
-    assert.equal(
-      matches.length,
-      1,
-      `Expected unique pair for pair-signal, found ${matches.length}`,
-    );
-    return matches[0];
-  },
-  "bracket-audit"(input) {
-    const s = input.trim();
-    const pairs = { ")": "(", "]": "[", "}": "{" };
-    const stack = [];
-    for (const ch of s) {
-      if (ch === "(" || ch === "[" || ch === "{") {
-        stack.push(ch);
-      } else {
-        if (stack.pop() !== pairs[ch]) return "NO";
-      }
-    }
-    return stack.length === 0 ? "YES" : "NO";
-  },
-  "deploy-windows"(input) {
-    const tokens = input.trim().split(/\s+/).map(Number);
-    const n = tokens[0];
-    const intervals = [];
-    for (let i = 0; i < n; i++) {
-      intervals.push([tokens[1 + 2 * i], tokens[2 + 2 * i]]);
-    }
-    intervals.sort((a, b) => (a[0] !== b[0] ? a[0] - b[0] : a[1] - b[1]));
-    const merged = [];
-    for (const [l, r] of intervals) {
-      if (merged.length === 0 || l > merged[merged.length - 1][1]) {
-        merged.push([l, r]);
-      } else {
-        merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], r);
-      }
-    }
-    return merged.map(([l, r]) => `${l} ${r}`).join("\n");
-  },
-  "relay-grid"(input) {
-    const lines = input.trim().split(/\r?\n/);
-    const [rows, cols] = lines[0].trim().split(/\s+/).map(Number);
-    const grid = lines.slice(1, 1 + rows);
-    let sr = -1;
-    let sc = -1;
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        if (grid[r][c] === "S") {
-          sr = r;
-          sc = c;
-        }
-      }
-    }
-    const dist = Array.from({ length: rows }, () => Array(cols).fill(-1));
-    dist[sr][sc] = 0;
-    const queue = [[sr, sc]];
-    const dirs = [
-      [1, 0],
-      [-1, 0],
-      [0, 1],
-      [0, -1],
-    ];
-    for (let head = 0; head < queue.length; head++) {
-      const [r, c] = queue[head];
-      if (grid[r][c] === "E") return String(dist[r][c]);
-      for (const [dr, dc] of dirs) {
-        const nr = r + dr;
-        const nc = c + dc;
-        if (
-          nr >= 0 &&
-          nr < rows &&
-          nc >= 0 &&
-          nc < cols &&
-          grid[nr][nc] !== "#" &&
-          dist[nr][nc] === -1
-        ) {
-          dist[nr][nc] = dist[r][c] + 1;
-          queue.push([nr, nc]);
-        }
-      }
-    }
-    return "-1";
-  },
-};
-
-test("curated problem bank has valid metadata, starter code, and reference-verified public/hidden cases", () => {
-  assert.ok(CURATED_PROBLEMS.length >= 3 && CURATED_PROBLEMS.length <= 5);
+test("curated problem bank has 44 valid problems, 329 reference-verified cases, acyclic prerequisites, and aligned progression", () => {
+  assert.equal(CURATED_PROBLEMS.length, 44);
   const slugs = new Set();
+  const bySlug = new Map();
+  let totalVerifiedCases = 0;
 
   for (const problem of CURATED_PROBLEMS) {
     assert.match(problem.slug, /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
-    assert.equal(slugs.has(problem.slug), false);
+    assert.equal(slugs.has(problem.slug), false, `Duplicate problem slug: ${problem.slug}`);
     slugs.add(problem.slug);
+    bySlug.set(problem.slug, problem);
 
+    assert.ok(problem.supportedLanguages.length >= 1, `${problem.slug} needs >= 1 language`);
+    assert.ok(problem.learningObjectives.length >= 1, `${problem.slug} needs learning objectives`);
     assert.equal(starterCodeSchema.safeParse(problem.starterCode).success, true);
+    assert.deepEqual(
+      Object.keys(problem.starterCode).sort(),
+      [...problem.supportedLanguages].sort(),
+      `${problem.slug} starterCode keys must match supportedLanguages`,
+    );
+    for (const lang of problem.supportedLanguages) {
+      assert.ok(
+        problem.starterCode[lang] && problem.starterCode[lang].trim().length > 10,
+        `${problem.slug} missing starter code for ${lang}`,
+      );
+    }
     assert.ok(problem.statementMd.trim().length > 40);
     assert.ok(problem.constraintsMd.trim().length > 15);
 
@@ -155,7 +77,7 @@ test("curated problem bank has valid metadata, starter code, and reference-verif
     assert.ok(publicCases.length >= 2, `${problem.slug} needs >= 2 public cases`);
     assert.ok(hiddenCases.length >= 5, `${problem.slug} needs >= 5 hidden cases`);
 
-    const solver = REFERENCE_SOLVERS[problem.slug];
+    const solver = CURATED_REFERENCE_SOLVERS[problem.slug];
     assert.ok(solver, `Missing reference solver for ${problem.slug}`);
     for (let i = 0; i < problem.testCases.length; i++) {
       const tc = problem.testCases[i];
@@ -165,8 +87,104 @@ test("curated problem bank has valid metadata, starter code, and reference-verif
         true,
         `${problem.slug} case #${i} mismatch: got ${JSON.stringify(computed)}, expected ${JSON.stringify(tc.expectedOutput)}`,
       );
+      totalVerifiedCases += 1;
     }
   }
+  assert.equal(totalVerifiedCases, 329);
+
+  // Verify curriculum tracks, modules, topics, and mappings have complete referential integrity.
+  assert.equal(LEARNING_TRACKS.length, 5);
+  const cc100 = LEARNING_TRACKS.find((t) => t.slug === "cc100");
+  assert.ok(cc100 && cc100.status === "upcoming" && cc100.targetProblemCount === 30);
+
+  const trackModuleKeys = new Set();
+  for (const track of LEARNING_TRACKS) {
+    assert.ok(track.modules.length >= 2, `Track ${track.slug} needs >= 2 modules`);
+    for (const mod of track.modules) {
+      trackModuleKeys.add(`${track.slug}/${mod.slug}`);
+    }
+  }
+  const topicSlugs = new Set(CURRICULUM_TOPICS.map((t) => t.slug));
+
+  assert.equal(PROBLEM_CURRICULUM_MAPPINGS.length, CURATED_PROBLEMS.length);
+  const mappedSlugs = new Set();
+  const mappingBySlug = new Map();
+  const primaryCountByTrack = new Map();
+  const diffRank = { easy: 1, medium: 2, hard: 3 };
+  let multiTrackCount = 0;
+
+  for (const mapping of PROBLEM_CURRICULUM_MAPPINGS) {
+    assert.equal(slugs.has(mapping.slug), true, `Unknown mapped slug: ${mapping.slug}`);
+    assert.equal(mappedSlugs.has(mapping.slug), false, `Duplicate mapping for ${mapping.slug}`);
+    mappedSlugs.add(mapping.slug);
+    mappingBySlug.set(mapping.slug, mapping);
+
+    assert.ok(mapping.placements.length >= 1, `${mapping.slug} needs >= 1 placement`);
+    const primaryPlacements = mapping.placements.filter((p) => p.isPrimary);
+    assert.equal(primaryPlacements.length, 1, `${mapping.slug} needs exactly 1 primary placement`);
+    primaryCountByTrack.set(
+      primaryPlacements[0].trackSlug,
+      (primaryCountByTrack.get(primaryPlacements[0].trackSlug) ?? 0) + 1,
+    );
+    if (mapping.placements.length > 1) multiTrackCount += 1;
+
+    for (const placement of mapping.placements) {
+      assert.equal(
+        trackModuleKeys.has(`${placement.trackSlug}/${placement.moduleSlug}`),
+        true,
+        `Invalid placement ${placement.trackSlug}/${placement.moduleSlug} for ${mapping.slug}`,
+      );
+    }
+    assert.ok(mapping.topicSlugs.length >= 1, `${mapping.slug} needs >= 1 topic`);
+    for (const topicSlug of mapping.topicSlugs) {
+      assert.equal(
+        topicSlugs.has(topicSlug),
+        true,
+        `Unknown topic ${topicSlug} in ${mapping.slug}`,
+      );
+    }
+    const problem = bySlug.get(mapping.slug);
+    for (const prereqSlug of mapping.prerequisiteSlugs) {
+      assert.notEqual(prereqSlug, mapping.slug, `Self-prerequisite in ${mapping.slug}`);
+      assert.equal(
+        slugs.has(prereqSlug),
+        true,
+        `Unknown prerequisite ${prereqSlug} in ${mapping.slug}`,
+      );
+      const prereq = bySlug.get(prereqSlug);
+      assert.ok(
+        diffRank[prereq.difficulty] <= diffRank[problem.difficulty],
+        `${mapping.slug} (${problem.difficulty}) should not depend on harder prerequisite ${prereqSlug} (${prereq.difficulty})`,
+      );
+    }
+  }
+
+  // Detect circular prerequisites using 3-color DFS (strict DAG invariant).
+  const visitState = new Map(); // 0=unvisited, 1=visiting, 2=visited
+  function assertAcyclic(slug, trail) {
+    visitState.set(slug, 1);
+    const map = mappingBySlug.get(slug);
+    for (const prereq of map?.prerequisiteSlugs ?? []) {
+      const state = visitState.get(prereq) ?? 0;
+      assert.notEqual(
+        state,
+        1,
+        `Circular prerequisite detected: ${[...trail, prereq].join(" -> ")}`,
+      );
+      if (state === 0) assertAcyclic(prereq, [...trail, prereq]);
+    }
+    visitState.set(slug, 2);
+  }
+  for (const slug of slugs) {
+    if ((visitState.get(slug) ?? 0) === 0) assertAcyclic(slug, [slug]);
+  }
+
+  // Exact primary curriculum distribution: 12 CC101 + 12 CC102 + 16 CC103 (12 new + 4 foundational) + 4 Explore = 44.
+  assert.equal(primaryCountByTrack.get("cc101"), 12);
+  assert.equal(primaryCountByTrack.get("cc102"), 12);
+  assert.equal(primaryCountByTrack.get("cc103"), 16);
+  assert.equal(primaryCountByTrack.get("explore"), 4);
+  assert.ok(multiTrackCount >= 3, "Expected cross-track problem placements without duplication");
 });
 
 test("output normalization, language limits, and draft scope keys follow deterministic rules", () => {

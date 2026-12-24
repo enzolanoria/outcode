@@ -1,25 +1,22 @@
-import type { ProblemDifficulty, StarterCodeMap } from "../../config/execution";
+import { CC101_PROBLEMS, CC101_SOLVERS } from "./problems-data/cc101";
+import { CC102_PROBLEMS, CC102_SOLVERS } from "./problems-data/cc102";
+import { CC103_PROBLEMS, CC103_SOLVERS } from "./problems-data/cc103";
+import { EXPLORE_PROBLEMS, EXPLORE_SOLVERS } from "./problems-data/explore";
+import type { CuratedProblemDefinition, ReferenceSolver } from "./problems-data/types";
 
-export type CuratedTestCase = {
-  input: string;
-  expectedOutput: string;
-  isHidden: boolean;
-};
+export type {
+  CuratedProblemDefinition,
+  CuratedTestCase,
+  ReferenceSolver,
+} from "./problems-data/types";
 
-export type CuratedProblemDefinition = {
-  slug: string;
-  title: string;
-  difficulty: ProblemDifficulty;
-  version: number;
-  baseTimeLimitMs: number;
-  baseMemoryLimitKb: number;
-  statementMd: string;
-  constraintsMd: string;
-  starterCode: StarterCodeMap;
-  testCases: readonly CuratedTestCase[];
-};
+const ALL_LANGS = ["python", "cpp", "javascript"] as const;
 
-export const CURATED_PROBLEMS: readonly CuratedProblemDefinition[] = [
+/**
+ * The original four Phase 06A starter problems — preserved verbatim so existing revisions,
+ * test cases, and historical submissions remain intact.
+ */
+export const FOUNDATIONAL_PROBLEMS: readonly CuratedProblemDefinition[] = [
   {
     slug: "pair-signal",
     title: "Pair Signal",
@@ -27,6 +24,12 @@ export const CURATED_PROBLEMS: readonly CuratedProblemDefinition[] = [
     version: 1,
     baseTimeLimitMs: 2_000,
     baseMemoryLimitKb: 262_144,
+    supportedLanguages: ALL_LANGS,
+    learningObjectives: [
+      "Replace an O(n^2) nested pair search with an O(n) hash-map complement lookup.",
+      "Return exact 0-based indices while handling negative numbers and duplicate values.",
+    ],
+    conceptPracticeNote: null,
     statementMd: [
       "You are given an array of `n` integers and a target integer `target`.",
       "",
@@ -114,6 +117,12 @@ export const CURATED_PROBLEMS: readonly CuratedProblemDefinition[] = [
     version: 1,
     baseTimeLimitMs: 2_000,
     baseMemoryLimitKb: 262_144,
+    supportedLanguages: ALL_LANGS,
+    learningObjectives: [
+      "Use a LIFO stack to match nested opening and closing delimiter types.",
+      "Detect early underflow and leftover unmatched opening brackets cleanly.",
+    ],
+    conceptPracticeNote: null,
     statementMd: [
       "Given a string `s` consisting solely of bracket characters `(`, `)`, `[`, `]`, `{`, and `}`, determine whether `s` is properly balanced.",
       "",
@@ -185,6 +194,12 @@ export const CURATED_PROBLEMS: readonly CuratedProblemDefinition[] = [
     version: 1,
     baseTimeLimitMs: 2_000,
     baseMemoryLimitKb: 262_144,
+    supportedLanguages: ALL_LANGS,
+    learningObjectives: [
+      "Sort interval pairs by start coordinate and merge overlapping or touching ranges in one sweep.",
+      "Handle nested intervals and negative coordinates cleanly.",
+    ],
+    conceptPracticeNote: null,
     statementMd: [
       "A build pipeline schedules `n` maintenance windows, each represented as a closed integer interval `[l, r]`.",
       "",
@@ -297,6 +312,12 @@ export const CURATED_PROBLEMS: readonly CuratedProblemDefinition[] = [
     version: 1,
     baseTimeLimitMs: 2_000,
     baseMemoryLimitKb: 262_144,
+    supportedLanguages: ALL_LANGS,
+    learningObjectives: [
+      "Model a 2D grid as an unweighted graph with 4-directional neighbor transitions.",
+      "Find shortest-path distance with Breadth-First Search (BFS) and detect unreachable targets.",
+    ],
+    conceptPracticeNote: null,
     statementMd: [
       "You are navigating a grid of `R` rows and `C` columns:",
       "- `.` is an open cell",
@@ -407,3 +428,113 @@ export const CURATED_PROBLEMS: readonly CuratedProblemDefinition[] = [
     ],
   },
 ];
+
+const FOUNDATIONAL_SOLVERS: Record<string, ReferenceSolver> = {
+  "pair-signal"(input) {
+    const tokens = input.trim().split(/\s+/).map(Number);
+    const n = tokens[0];
+    const target = tokens[1];
+    const nums = tokens.slice(2, 2 + n);
+    const matches = [];
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        if (nums[i] + nums[j] === target) matches.push(`${i} ${j}`);
+      }
+    }
+    if (matches.length !== 1) {
+      throw new Error(`Expected unique pair for pair-signal, found ${matches.length}`);
+    }
+    return matches[0];
+  },
+  "bracket-audit"(input) {
+    const s = input.trim();
+    const pairs: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
+    const stack: string[] = [];
+    for (const ch of s) {
+      if (ch === "(" || ch === "[" || ch === "{") {
+        stack.push(ch);
+      } else if (stack.pop() !== pairs[ch]) {
+        return "NO";
+      }
+    }
+    return stack.length === 0 ? "YES" : "NO";
+  },
+  "deploy-windows"(input) {
+    const tokens = input.trim().split(/\s+/).map(Number);
+    const n = tokens[0];
+    const intervals: Array<[number, number]> = [];
+    for (let i = 0; i < n; i++) {
+      intervals.push([tokens[1 + 2 * i], tokens[2 + 2 * i]]);
+    }
+    intervals.sort((a, b) => (a[0] !== b[0] ? a[0] - b[0] : a[1] - b[1]));
+    const merged: Array<[number, number]> = [];
+    for (const [l, r] of intervals) {
+      if (merged.length === 0 || l > merged[merged.length - 1][1]) {
+        merged.push([l, r]);
+      } else {
+        merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], r);
+      }
+    }
+    return merged.map(([l, r]) => `${l} ${r}`).join("\n");
+  },
+  "relay-grid"(input) {
+    const lines = input.trim().split(/\r?\n/);
+    const [rows, cols] = lines[0].trim().split(/\s+/).map(Number);
+    const grid = lines.slice(1, 1 + rows);
+    let sr = -1;
+    let sc = -1;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (grid[r][c] === "S") {
+          sr = r;
+          sc = c;
+        }
+      }
+    }
+    const dist = Array.from({ length: rows }, () => Array<number>(cols).fill(-1));
+    dist[sr][sc] = 0;
+    const queue: Array<[number, number]> = [[sr, sc]];
+    const dirs: Array<[number, number]> = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ];
+    for (let head = 0; head < queue.length; head++) {
+      const [r, c] = queue[head];
+      if (grid[r][c] === "E") return String(dist[r][c]);
+      for (const [dr, dc] of dirs) {
+        const nr = r + dr;
+        const nc = c + dc;
+        if (
+          nr >= 0 &&
+          nr < rows &&
+          nc >= 0 &&
+          nc < cols &&
+          grid[nr][nc] !== "#" &&
+          dist[nr][nc] === -1
+        ) {
+          dist[nr][nc] = dist[r][c] + 1;
+          queue.push([nr, nc]);
+        }
+      }
+    }
+    return "-1";
+  },
+};
+
+export const CURATED_PROBLEMS: readonly CuratedProblemDefinition[] = [
+  ...FOUNDATIONAL_PROBLEMS,
+  ...CC101_PROBLEMS,
+  ...CC102_PROBLEMS,
+  ...CC103_PROBLEMS,
+  ...EXPLORE_PROBLEMS,
+];
+
+export const CURATED_REFERENCE_SOLVERS: Record<string, ReferenceSolver> = {
+  ...FOUNDATIONAL_SOLVERS,
+  ...CC101_SOLVERS,
+  ...CC102_SOLVERS,
+  ...CC103_SOLVERS,
+  ...EXPLORE_SOLVERS,
+};

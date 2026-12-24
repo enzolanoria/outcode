@@ -38,9 +38,11 @@ test(
 
     const { PrismaClient } = await import("../src/generated/prisma/client.ts");
     const { seedCuratedProblems } = await import("../src/lib/execution/seed.ts");
-    const { getPublishedProblemBySlug, listPublishedProblems } =
+    const { getPracticeLibraryForUser, getPublishedProblemBySlug, listPublishedProblems } =
       await import("../src/lib/execution/problems.ts");
     const { CURATED_PROBLEMS } = await import("../src/lib/execution/problem-bank.ts");
+    const { CURRICULUM_TOPICS, LEARNING_TRACKS, PROBLEM_CURRICULUM_MAPPINGS } =
+      await import("../src/lib/execution/problems-data/curriculum.ts");
 
     const schema = "outcode_test_06a_" + randomUUID().replaceAll("-", "");
     const admin = new pg.Client({ connectionString: databaseUrl });
@@ -57,7 +59,7 @@ test(
         .filter((d) => d.isDirectory())
         .map((d) => d.name)
         .sort();
-      assert.ok(dirs.length >= 6, `Expected >= 6 migrations, found ${dirs.length}`);
+      assert.ok(dirs.length >= 7, `Expected >= 7 migrations, found ${dirs.length}`);
 
       for (const dir of dirs) {
         const sql = await readFile(new URL(`${dir}/migration.sql`, migrationsRoot), "utf8");
@@ -87,23 +89,104 @@ test(
         });
       }
 
-      // 1. Idempotent problem seeding: first run inserts all curated problems; second run skips all.
+      // 1. Idempotent problem + curriculum seeding: first run inserts all 44 problems; second run skips all.
       const expectedCases = CURATED_PROBLEMS.reduce((sum, p) => sum + p.testCases.length, 0);
+      const expectedModules = LEARNING_TRACKS.reduce((sum, t) => sum + t.modules.length, 0);
+      const expectedPlacements = PROBLEM_CURRICULUM_MAPPINGS.reduce(
+        (sum, m) => sum + m.placements.length,
+        0,
+      );
+      const expectedPrereqs = PROBLEM_CURRICULUM_MAPPINGS.reduce(
+        (sum, m) => sum + m.prerequisiteSlugs.length,
+        0,
+      );
       const firstSeed = await seedCuratedProblems(prisma);
       assert.deepEqual(firstSeed, {
+        tracksSynced: LEARNING_TRACKS.length,
+        modulesSynced: expectedModules,
+        topicsSynced: CURRICULUM_TOPICS.length,
         problemsCreated: CURATED_PROBLEMS.length,
         revisionsCreated: CURATED_PROBLEMS.length,
         testCasesCreated: expectedCases,
         problemsSkipped: 0,
+        placementsSynced: expectedPlacements,
+        prerequisitesSynced: expectedPrereqs,
       });
 
       const secondSeed = await seedCuratedProblems(prisma);
       assert.deepEqual(secondSeed, {
+        tracksSynced: LEARNING_TRACKS.length,
+        modulesSynced: expectedModules,
+        topicsSynced: CURRICULUM_TOPICS.length,
         problemsCreated: 0,
         revisionsCreated: 0,
         testCasesCreated: 0,
         problemsSkipped: CURATED_PROBLEMS.length,
+        placementsSynced: expectedPlacements,
+        prerequisitesSynced: expectedPrereqs,
       });
+
+      // Verify curriculum tables, cross-track placements, and new SQL integrity constraints.
+      assert.equal(await prisma.learningTrack.count(), 5);
+      assert.equal(await prisma.curriculumModule.count(), expectedModules);
+      assert.equal(await prisma.topic.count(), CURRICULUM_TOPICS.length);
+      assert.equal(await prisma.problem.count(), 44);
+      assert.equal(await prisma.problemTrackPlacement.count(), expectedPlacements);
+
+      const practiceLib = await getPracticeLibraryForUser(prisma, "alice");
+      assert.equal(practiceLib.problems.length, 44);
+      assert.equal(practiceLib.tracks.length, 5);
+      const cc100Track = practiceLib.tracks.find((t) => t.slug === "cc100");
+      assert.equal(cc100Track?.status, "upcoming");
+      assert.equal(cc100Track?.totalProblems, 0);
+      const cc101Track = practiceLib.tracks.find((t) => t.slug === "cc101");
+      assert.equal(cc101Track?.totalProblems, 12);
+      const cc102Track = practiceLib.tracks.find((t) => t.slug === "cc102");
+      assert.equal(cc102Track?.totalProblems, 14); // 12 primary + 2 cross-placed
+      const cc103Track = practiceLib.tracks.find((t) => t.slug === "cc103");
+      assert.equal(cc103Track?.totalProblems, 16); // 12 new + 4 foundational
+      const exploreTrack = practiceLib.tracks.find((t) => t.slug === "explore");
+      assert.equal(exploreTrack?.totalProblems, 7); // 4 primary + 3 cross-placed
+      assert.ok(practiceLib.recommendedSlugs.length >= 1);
+
+      // Verify SQL CHECK constraints added in 20261224230000_phase_06c_curriculum_library:
+      // a) Self-prerequisite rejected.
+      const sampleProblem = await prisma.problem.findUniqueOrThrow({
+        where: { slug: "pair-signal" },
+        select: { id: true },
+      });
+      await assert.rejects(
+        prisma.problemPrerequisite.create({
+          data: { problemId: sampleProblem.id, prerequisiteProblemId: sampleProblem.id },
+        }),
+      );
+      // b) Empty supportedLanguages rejected.
+      await assert.rejects(
+        admin.query(
+          'UPDATE "problem" SET "supportedLanguages" = ARRAY[]::"Language"[] WHERE "id" = $1',
+          [sampleProblem.id],
+        ),
+      );
+      // c) Mismatched (moduleId, trackId) placement rejected by composite FK.
+      const cc101TrackRow = await prisma.learningTrack.findUniqueOrThrow({
+        where: { slug: "cc101" },
+        select: { id: true },
+      });
+      const cc102ModRow = await prisma.curriculumModule.findFirstOrThrow({
+        where: { track: { slug: "cc102" } },
+        select: { id: true },
+      });
+      await assert.rejects(
+        prisma.problemTrackPlacement.create({
+          data: {
+            problemId: sampleProblem.id,
+            trackId: cc101TrackRow.id,
+            moduleId: cc102ModRow.id,
+            orderIndex: 99,
+            isPrimary: false,
+          },
+        }),
+      );
 
       // 2. Public problem queries filter out hidden test cases at SQL level and expose counts only.
       const summaries = await listPublishedProblems(prisma);

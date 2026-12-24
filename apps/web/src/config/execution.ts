@@ -86,12 +86,20 @@ export const LANGUAGE_EXECUTION_SPECS: Record<ExecutionLanguage, LanguageExecuti
   },
 };
 
-export const starterCodeSchema = z.strictObject({
-  python: z.string().min(1),
-  cpp: z.string().min(1),
-  javascript: z.string().min(1),
-});
+export const starterCodeSchema = z
+  .strictObject({
+    python: z.string().min(1).optional(),
+    cpp: z.string().min(1).optional(),
+    javascript: z.string().min(1).optional(),
+  })
+  .refine(
+    (map) => Boolean(map.python || map.cpp || map.javascript),
+    "At least one starter code template is required.",
+  );
 export type StarterCodeMap = z.infer<typeof starterCodeSchema>;
+
+export const TRACK_STATUSES = ["active", "upcoming"] as const;
+export type TrackStatus = (typeof TRACK_STATUSES)[number];
 
 export type EffectiveExecutionLimits = {
   language: ExecutionLanguage;
@@ -243,14 +251,94 @@ export type SubmissionListItem = {
   completedAt: string | null;
 };
 
+export type PracticeCompletionStatus = "unstarted" | "attempted" | "simulated_accepted" | "solved";
+
+export type ExecutionAvailabilityInfo = {
+  enabled: boolean;
+  mode: "disabled" | "mock";
+  isSimulated: boolean;
+  message: string;
+};
+
+export type ProblemTopicRef = {
+  slug: string;
+  name: string;
+};
+
+export type ProblemTrackPlacementRef = {
+  trackSlug: string;
+  trackCode: string;
+  trackTitle: string;
+  moduleSlug: string;
+  moduleTitle: string;
+  orderIndex: number;
+  isPrimary: boolean;
+};
+
+export type ProblemPrerequisiteRef = {
+  slug: string;
+  title: string;
+  difficulty: ProblemDifficulty;
+};
+
 export type ProblemPublicSummary = {
   id: string;
   slug: string;
   title: string;
   difficulty: ProblemDifficulty;
+  concepts: string[];
+  topics: ProblemTopicRef[];
+  supportedLanguages: ExecutionLanguage[];
+  learningObjectives: string[];
+  conceptPracticeNote: string | null;
+  placements: ProblemTrackPlacementRef[];
+  prerequisites: ProblemPrerequisiteRef[];
   activeVersion: number;
   publicTestCount: number;
   hiddenTestCount: number;
+};
+
+export type PracticeProblemLibraryItem = ProblemPublicSummary & {
+  completionStatus: PracticeCompletionStatus;
+  submissionCount: number;
+};
+
+export type PracticeCurriculumModule = {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  orderIndex: number;
+  problemSlugs: string[];
+  totalProblems: number;
+  solvedCount: number;
+  simulatedCount: number;
+  attemptedCount: number;
+};
+
+export type PracticeLearningTrack = {
+  id: string;
+  slug: string;
+  code: string;
+  title: string;
+  subtitle: string;
+  description: string;
+  orderIndex: number;
+  status: TrackStatus;
+  targetProblemCount: number;
+  curriculumNote: string | null;
+  modules: PracticeCurriculumModule[];
+  totalProblems: number;
+  solvedCount: number;
+  simulatedCount: number;
+  attemptedCount: number;
+};
+
+export type PracticeLibraryPayload = {
+  tracks: PracticeLearningTrack[];
+  topics: ProblemTopicRef[];
+  problems: PracticeProblemLibraryItem[];
+  recommendedSlugs: string[];
 };
 
 export type ProblemPublicTestCase = {

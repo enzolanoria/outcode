@@ -150,7 +150,7 @@ test("deterministic mock worker engine restricts prod/public contexts and classi
   assert.equal(customRun.totalCount, 1);
   assert.equal(customRun.caseResults[0].stdout, "mock-echo:hello custom\n");
 
-  // Hidden failure redacts raw stdout/stderr completely.
+  // Hidden failure redacts raw stdout/stderr AND omits aggregate runtime/memory side-channels.
   const hiddenFail = await evaluateSubmissionWithEngine({
     engine: mock,
     kind: "submit",
@@ -165,7 +165,14 @@ test("deterministic mock worker engine restricts prod/public contexts and classi
   assert.equal(hiddenFail.passedCount, 2);
   assert.equal(hiddenFail.hiddenPassedCount, 0);
   assert.equal(hiddenFail.hiddenTotalCount, 2);
+  assert.equal(hiddenFail.runtimeMs, null);
+  assert.equal(hiddenFail.memoryKb, null);
   assert.equal(JSON.stringify(hiddenFail).includes("SECRET_HIDDEN_"), false);
+  // Accepted submissions and public runs still report aggregate runtime/memory.
+  assert.equal(typeof accepted.runtimeMs, "number");
+  assert.equal(typeof accepted.memoryKb, "number");
+  assert.equal(typeof publicRun.runtimeMs, "number");
+  assert.equal(typeof publicRun.memoryKb, "number");
 
   // Compile error short-circuits before executing cases.
   const compileErr = await evaluateSubmissionWithEngine({

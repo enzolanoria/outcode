@@ -225,6 +225,11 @@ export async function evaluateSubmissionWithEngine(params: {
       ? "accepted"
       : (firstFailureVerdict ?? "wrong_answer");
 
+  // Omit aggregate runtime/memory when a hidden-bearing submission is not accepted
+  // so failed hidden test cases cannot leak timing or memory side-channel signals.
+  const redactHiddenMetrics =
+    params.kind === "submit" && hiddenTotalCount > 0 && finalVerdict !== "accepted";
+
   return {
     ok: true,
     verdict: finalVerdict,
@@ -232,8 +237,8 @@ export async function evaluateSubmissionWithEngine(params: {
     totalCount: casesToRun.length,
     hiddenPassedCount,
     hiddenTotalCount,
-    runtimeMs: maxRuntimeMs,
-    memoryKb: maxMemoryKb,
+    runtimeMs: redactHiddenMetrics ? null : maxRuntimeMs,
+    memoryKb: redactHiddenMetrics ? null : maxMemoryKb,
     compileOutput: null,
     caseResults,
   };

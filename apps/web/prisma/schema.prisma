@@ -229,24 +229,134 @@ enum ExecutionJobStatus {
   dead_letter
 }
 
-model Problem {
-  id               String            @id @default(uuid())
-  slug             String            @unique
-  title            String
-  difficulty       ProblemDifficulty
-  isPublished      Boolean           @default(false)
-  activeRevisionId String?           @unique
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
+enum TrackStatus {
+  active
+  upcoming
+}
 
-  activeRevision  ProblemRevision?  @relation("ActiveProblemRevision", fields: [activeRevisionId], references: [id], onDelete: SetNull)
-  revisions       ProblemRevision[] @relation("ProblemRevisions")
+model LearningTrack {
+  id                 String      @id @default(uuid())
+  slug               String      @unique
+  code               String      @unique
+  title              String
+  subtitle           String
+  description        String
+  orderIndex         Int
+  targetProblemCount Int         @default(0)
+  status             TrackStatus @default(active)
+  curriculumNote     String?
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  modules    CurriculumModule[]
+  placements ProblemTrackPlacement[]
+
+  @@index([orderIndex])
+  @@map("learning_track")
+}
+
+model CurriculumModule {
+  id          String   @id @default(uuid())
+  trackId     String
+  slug        String
+  title       String
+  description String
+  orderIndex  Int
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  track      LearningTrack           @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  placements ProblemTrackPlacement[]
+
+  @@unique([trackId, slug])
+  @@unique([id, trackId])
+  @@index([trackId, orderIndex])
+  @@map("curriculum_module")
+}
+
+model Topic {
+  id          String   @id @default(uuid())
+  slug        String   @unique
+  name        String
+  description String
+  orderIndex  Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  problems ProblemTopic[]
+
+  @@index([orderIndex, name])
+  @@map("topic")
+}
+
+model Problem {
+  id                  String            @id @default(uuid())
+  slug                String            @unique
+  title               String
+  difficulty          ProblemDifficulty
+  isPublished         Boolean           @default(false)
+  activeRevisionId    String?           @unique
+  supportedLanguages  Language[]        @default([python, cpp, javascript])
+  learningObjectives  String[]          @default([])
+  conceptPracticeNote String?
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+
+  activeRevision  ProblemRevision?        @relation("ActiveProblemRevision", fields: [activeRevisionId], references: [id], onDelete: SetNull)
+  revisions       ProblemRevision[]       @relation("ProblemRevisions")
+  trackPlacements ProblemTrackPlacement[]
+  topics          ProblemTopic[]
+  prerequisites   ProblemPrerequisite[]   @relation("ProblemHasPrerequisites")
+  unlockedBy      ProblemPrerequisite[]   @relation("ProblemIsPrerequisiteFor")
   drafts          CodeDraft[]
   submissions     Submission[]
   integrityEvents IntegrityEvent[]
 
   @@index([isPublished, difficulty])
   @@map("problem")
+}
+
+model ProblemTrackPlacement {
+  id         String   @id @default(uuid())
+  problemId  String
+  trackId    String
+  moduleId   String
+  orderIndex Int      @default(0)
+  isPrimary  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  problem Problem          @relation(fields: [problemId], references: [id], onDelete: Cascade)
+  track   LearningTrack    @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  module  CurriculumModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+
+  @@unique([problemId, moduleId])
+  @@index([trackId, moduleId, orderIndex])
+  @@index([problemId])
+  @@map("problem_track_placement")
+}
+
+model ProblemTopic {
+  problemId String
+  topicId   String
+
+  problem Problem @relation(fields: [problemId], references: [id], onDelete: Cascade)
+  topic   Topic   @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@id([problemId, topicId])
+  @@index([topicId])
+  @@map("problem_topic")
+}
+
+model ProblemPrerequisite {
+  problemId             String
+  prerequisiteProblemId String
+
+  problem      Problem @relation("ProblemHasPrerequisites", fields: [problemId], references: [id], onDelete: Cascade)
+  prerequisite Problem @relation("ProblemIsPrerequisiteFor", fields: [prerequisiteProblemId], references: [id], onDelete: Cascade)
+
+  @@id([problemId, prerequisiteProblemId])
+  @@index([prerequisiteProblemId])
+  @@map("problem_prerequisite")
 }
 
 model ProblemRevision {
