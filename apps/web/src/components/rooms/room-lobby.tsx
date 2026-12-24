@@ -33,8 +33,9 @@ import { Dialog } from "@/components/ui/dialog";
 import { Button, ButtonLink, Eyebrow } from "@/components/ui/primitives";
 import { languages, skills } from "@/config/profile";
 import type { RoomMemberSnapshot, RoomMode, RoomSnapshot } from "@/config/rooms";
-import { useRoomPolling } from "@/hooks/use-room-polling";
+import { useRoomRealtime } from "@/hooks/use-room-realtime";
 import type { RoomTerminalOutcome } from "@/lib/rooms/poller";
+import { resolveMemberPresence } from "@/lib/rooms/realtime-client";
 import {
   areRoomSnapshotsEqual,
   parseRoomPollResponse,
@@ -51,6 +52,7 @@ import {
 } from "./room-helpers";
 import { RoomSettingsForm } from "./room-settings-form";
 import { RoomStagedView } from "./room-staged-view";
+import { RoomConnectionBadge, RoomPresenceBadge } from "./room-status-badges";
 
 type BusyAction =
   "ready" | "settings" | "kick" | "transfer" | "start" | "return" | "close" | "leave" | null;
@@ -97,6 +99,7 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
 
   function applySnapshot(next: RoomSnapshot, { fromPoll = false } = {}) {
     const previous = latestSnapshotRef.current;
+    if (next.version < previous.version) return;
     if (fromPoll && areRoomSnapshotsEqual(previous, next)) return;
 
     latestSnapshotRef.current = next;
@@ -136,11 +139,20 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
     router.refresh();
   }
 
-  const { pauseForMutation, resumeAfterMutation, stopPolling } = useRoomPolling({
+  const {
+    connectionState,
+    presenceAvailable,
+    presenceByUser,
+    clockOffsetMs,
+    pauseForMutation,
+    resumeAfterMutation,
+    stopSync: stopPolling,
+  } = useRoomRealtime({
     code: snapshot.code,
     enabled: snapshot.status !== "closed",
     isMutatingRef: mutatingRef,
     requestSeqRef,
+    latestSnapshotRef,
     onSnapshot: (next) => applySnapshot(next, { fromPoll: true }),
     onTerminal: handleTerminalOutcome,
     onSyncIssueChange: (issue) => setSyncIssue((current) => (current === issue ? current : issue)),
@@ -602,6 +614,10 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
       <>
         <RoomStagedView
           snapshot={snapshot}
+          connectionState={connectionState}
+          presenceAvailable={presenceAvailable}
+          presenceByUser={presenceByUser}
+          clockOffsetMs={clockOffsetMs}
           busy={busy}
           returning={busyAction === "return"}
           leaving={busyAction === "leave"}
@@ -642,6 +658,7 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
               <Users size={14} aria-hidden="true" />
               {snapshot.members.length} / {snapshot.maxPlayers} players
             </span>
+            <RoomConnectionBadge state={connectionState} />
           </div>
         </div>
 
@@ -740,6 +757,12 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
                             You
                           </span>
                         )}
+                        <RoomPresenceBadge
+                          status={resolveMemberPresence(
+                            { presenceAvailable, presenceByUser },
+                            member.userId,
+                          )}
+                        />
                         {!member.isHost && (
                           <span
                             className="room-ready-badge"

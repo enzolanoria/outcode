@@ -156,6 +156,7 @@ model Room {
   mode       GameMode      @default(rush)
   status     RoomStatus    @default(waiting)
   maxPlayers Int           @default(4)
+  version    Int           @default(1)
   hostUserId String
   host       PlayerProfile @relation(fields: [hostUserId], references: [userId], onDelete: Cascade)
   startedAt  DateTime?

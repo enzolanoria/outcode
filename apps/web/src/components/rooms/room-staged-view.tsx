@@ -1,8 +1,11 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import type { PresenceStatus } from "@outcode/realtime-contracts";
 import {
   AlertCircle,
   ArrowLeft,
+  Clock,
   Construction,
   Crown,
   LogOut,
@@ -14,10 +17,20 @@ import { ProfileAvatar } from "@/components/account/profile-avatar";
 import { Button, Eyebrow } from "@/components/ui/primitives";
 import { languages, skills } from "@/config/profile";
 import type { RoomSnapshot } from "@/config/rooms";
+import {
+  formatStagedElapsed,
+  resolveMemberPresence,
+  type RealtimeConnectionState,
+} from "@/lib/rooms/realtime-client";
 import { getRoomModeMeta, roomMemberAvatarSrc } from "./room-helpers";
+import { RoomConnectionBadge, RoomPresenceBadge } from "./room-status-badges";
 
 export function RoomStagedView({
   snapshot,
+  connectionState,
+  presenceAvailable,
+  presenceByUser,
+  clockOffsetMs,
   busy,
   returning,
   leaving,
@@ -30,6 +43,10 @@ export function RoomStagedView({
   onLeave,
 }: {
   snapshot: RoomSnapshot;
+  connectionState: RealtimeConnectionState;
+  presenceAvailable: boolean;
+  presenceByUser: Record<string, PresenceStatus>;
+  clockOffsetMs: number;
   busy: boolean;
   returning: boolean;
   leaving: boolean;
@@ -43,6 +60,49 @@ export function RoomStagedView({
 }) {
   const mode = getRoomModeMeta(snapshot.mode);
   const ModeIcon = mode.icon;
+  const [nowMs, setNowMs] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!snapshot.startedAt) return;
+
+    let intervalId: ReturnType<typeof setInterval> | null = null;
+    const initTimer = setTimeout(() => setNowMs(Date.now()), 0);
+
+    function startTicker() {
+      if (intervalId !== null || document.hidden) return;
+      intervalId = setInterval(() => {
+        setNowMs(Date.now());
+      }, 1_000);
+    }
+
+    function stopTicker() {
+      if (intervalId !== null) {
+        clearInterval(intervalId);
+        intervalId = null;
+      }
+    }
+
+    function handleVisibility() {
+      if (document.hidden) {
+        stopTicker();
+      } else {
+        setNowMs(Date.now());
+        startTicker();
+      }
+    }
+
+    startTicker();
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    return () => {
+      clearTimeout(initTimer);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      stopTicker();
+    };
+  }, [snapshot.startedAt]);
+
+  const elapsedLabel =
+    nowMs === null ? null : formatStagedElapsed(snapshot.startedAt, nowMs, clockOffsetMs);
 
   return (
     <div className="room-lobby room-staged">
@@ -61,6 +121,16 @@ export function RoomStagedView({
               <Construction size={14} aria-hidden="true" />
               Match staged
             </span>
+            {elapsedLabel && (
+              <span
+                className="room-staged-timer"
+                aria-label={`Staged elapsed time ${elapsedLabel}`}
+                title="Aligned to server clock"
+              >
+                <Clock size={14} aria-hidden="true" />
+                Staged {elapsedLabel}
+              </span>
+            )}
             <span className={`room-mode-pill ${snapshot.mode}`}>
               <ModeIcon size={15} aria-hidden="true" />
               {mode.name} · {mode.format}
@@ -69,6 +139,7 @@ export function RoomStagedView({
               <Users size={14} aria-hidden="true" />
               {snapshot.members.length} / {snapshot.maxPlayers} players
             </span>
+            <RoomConnectionBadge state={connectionState} />
           </div>
         </div>
       </div>
@@ -125,6 +196,12 @@ export function RoomStagedView({
                             You
                           </span>
                         )}
+                        <RoomPresenceBadge
+                          status={resolveMemberPresence(
+                            { presenceAvailable, presenceByUser },
+                            member.userId,
+                          )}
+                        />
                       </div>
                       <p className="room-member-sub">
                         @{member.username} · {languages[member.language]} ·{" "}
@@ -154,8 +231,8 @@ export function RoomStagedView({
           <p className="room-inline-notice" role="status">
             <Construction size={16} aria-hidden="true" />
             <span>
-              Live gameplay and code execution will arrive in upcoming phases. Room state stays
-              synchronized automatically while this tab is active.
+              Live gameplay and code execution will arrive in upcoming phases. Room state and
+              presence stay synchronized automatically while this tab is active.
             </span>
           </p>
 

@@ -1,14 +1,26 @@
 "use client";
 
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import type { RoomSnapshot } from "@/config/rooms";
-import { createRoomPoller, type RoomTerminalOutcome } from "@/lib/rooms/poller";
+import type { RoomTerminalOutcome } from "@/lib/rooms/poller";
+import {
+  createRoomRealtimeController,
+  type RoomRealtimeUiState,
+} from "@/lib/rooms/realtime-client";
 
-export function useRoomPolling({
+const INITIAL_REALTIME_STATE: RoomRealtimeUiState = {
+  connectionState: "connecting",
+  presenceAvailable: false,
+  presenceByUser: {},
+  clockOffsetMs: 0,
+};
+
+export function useRoomRealtime({
   code,
   enabled,
   isMutatingRef,
   requestSeqRef,
+  latestSnapshotRef,
   onSnapshot,
   onTerminal,
   onSyncIssueChange,
@@ -17,12 +29,14 @@ export function useRoomPolling({
   enabled: boolean;
   isMutatingRef: RefObject<boolean>;
   requestSeqRef: RefObject<number>;
+  latestSnapshotRef: RefObject<RoomSnapshot>;
   onSnapshot: (snapshot: RoomSnapshot) => void;
   onTerminal: (outcome: RoomTerminalOutcome) => void;
   onSyncIssueChange: (issue: string | null) => void;
 }) {
   const callbacksRef = useRef({ onSnapshot, onTerminal, onSyncIssueChange });
-  const pollerRef = useRef<ReturnType<typeof createRoomPoller> | null>(null);
+  const controllerRef = useRef<ReturnType<typeof createRoomRealtimeController> | null>(null);
+  const [state, setState] = useState<RoomRealtimeUiState>(INITIAL_REALTIME_STATE);
 
   useEffect(() => {
     callbacksRef.current = { onSnapshot, onTerminal, onSyncIssueChange };
@@ -31,23 +45,25 @@ export function useRoomPolling({
   useEffect(() => {
     if (!enabled) return;
 
-    const poller = createRoomPoller({
-      url: `/api/rooms/${encodeURIComponent(code)}`,
+    const controller = createRoomRealtimeController({
+      code,
       isHidden: () => document.hidden,
       isOnline: () => (typeof navigator === "undefined" ? true : navigator.onLine),
       isMutating: () => isMutatingRef.current,
       getSeq: () => requestSeqRef.current,
+      getLatestVersion: () => latestSnapshotRef.current.version,
       onSnapshot: (snapshot) => callbacksRef.current.onSnapshot(snapshot),
       onTerminal: (outcome) => callbacksRef.current.onTerminal(outcome),
       onSyncIssueChange: (issue) => callbacksRef.current.onSyncIssueChange(issue),
+      onStateChange: (nextState) => setState(nextState),
     });
 
-    pollerRef.current = poller;
-    poller.start();
+    controllerRef.current = controller;
+    controller.start();
 
-    const onVisibility = () => poller.handleVisibilityChange();
-    const onOnline = () => poller.handleOnline();
-    const onOffline = () => poller.handleOffline();
+    const onVisibility = () => controller.handleVisibilityChange();
+    const onOnline = () => controller.handleOnline();
+    const onOffline = () => controller.handleOffline();
 
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("online", onOnline);
@@ -57,14 +73,15 @@ export function useRoomPolling({
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
-      poller.stop();
-      if (pollerRef.current === poller) pollerRef.current = null;
+      controller.stop();
+      if (controllerRef.current === controller) controllerRef.current = null;
     };
-  }, [code, enabled, isMutatingRef, requestSeqRef]);
+  }, [code, enabled, isMutatingRef, latestSnapshotRef, requestSeqRef]);
 
   return {
-    pauseForMutation: () => pollerRef.current?.pauseForMutation(),
-    resumeAfterMutation: () => pollerRef.current?.resumeAfterMutation(),
-    stopPolling: () => pollerRef.current?.stop(),
+    ...state,
+    pauseForMutation: () => controllerRef.current?.pauseForMutation(),
+    resumeAfterMutation: () => controllerRef.current?.resumeAfterMutation(),
+    stopSync: () => controllerRef.current?.stop(),
   };
 }
