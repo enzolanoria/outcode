@@ -13,6 +13,13 @@ import pg from "pg";
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
+    if (
+      specifier.startsWith(".") &&
+      specifier.endsWith(".js") &&
+      context.parentURL?.includes("/src/")
+    ) {
+      return nextResolve(specifier.slice(0, -3) + ".ts", context);
+    }
     if (specifier.startsWith(".") && !/\.[cm]?[jt]s$/.test(specifier)) {
       return nextResolve(specifier + ".ts", context);
     }

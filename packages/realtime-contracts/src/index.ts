@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const REALTIME_PG_CHANNEL = "outcode_room_events";
+export const REALTIME_SESSION_PG_CHANNEL = "outcode_session_events";
 export const REALTIME_TICKET_VERSION = 1 as const;
 export const REALTIME_TICKET_TTL_MS = 30_000;
 export const REALTIME_TICKET_MIN_SECRET_LENGTH = 32;
@@ -41,6 +42,16 @@ export const pgRoomNotificationSchema = z.strictObject({
   emittedAtMs: z.number().int().nonnegative(),
 });
 export type PgRoomNotification = z.infer<typeof pgRoomNotificationSchema>;
+
+// Strict notification envelope sent over PostgreSQL NOTIFY when a user session is revoked (sign-out).
+// Contains non-credential identifiers only — never session tokens or secrets.
+export const pgSessionNotificationSchema = z.strictObject({
+  type: z.literal("session_revoked"),
+  sessionId: entityIdSchema,
+  userId: entityIdSchema,
+  emittedAtMs: z.number().int().nonnegative(),
+});
+export type PgSessionNotification = z.infer<typeof pgSessionNotificationSchema>;
 
 export const realtimeTicketPayloadSchema = z.strictObject({
   v: z.literal(REALTIME_TICKET_VERSION),
