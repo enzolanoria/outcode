@@ -156,6 +156,93 @@ export function buildDraftScopeKey(matchId: string | null): string {
   return `match:${trimmed}`;
 }
 
+export type SubmissionKind = "run" | "submit";
+export type SubmissionStatus = "queued" | "running" | "completed" | "failed";
+
+/**
+ * Monotonic sequence number for submission lifecycle notifications and snapshots.
+ * Strictly increases across initial enqueue, worker claims, bounded retries, and terminal states
+ * so clients can safely discard out-of-order or stale status updates.
+ */
+export function computeSubmissionStatusSeq(
+  status: SubmissionStatus,
+  attemptCount: number = 0,
+): number {
+  const safeAttempt = Math.max(0, Math.floor(attemptCount));
+  switch (status) {
+    case "queued":
+      return safeAttempt * 2 + 1;
+    case "running":
+      return Math.max(1, safeAttempt) * 2;
+    case "completed":
+    case "failed":
+      return 1_000 + safeAttempt;
+  }
+}
+
+export type SubmissionPublicCaseResult = {
+  orderIndex: number;
+  status: SubmissionVerdict;
+  runtimeMs: number | null;
+  memoryKb: number | null;
+  input: string | null;
+  expectedOutput: string | null;
+  stdout: string | null;
+  stderr: string | null;
+};
+
+export type SubmissionHiddenSummary = {
+  total: number;
+  passed: number;
+};
+
+export type SubmissionSnapshot = {
+  id: string;
+  problemId: string;
+  problemSlug: string;
+  problemTitle: string;
+  problemVersion: number;
+  kind: SubmissionKind;
+  language: ExecutionLanguage;
+  status: SubmissionStatus;
+  verdict: SubmissionVerdict | null;
+  statusSeq: number;
+  executionMode: "mock" | "judge0" | "disabled";
+  isSimulated: boolean;
+  passedCount: number;
+  totalCount: number;
+  hiddenSummary: SubmissionHiddenSummary;
+  runtimeMs: number | null;
+  memoryKb: number | null;
+  compileOutput: string | null;
+  customInput: string | null;
+  publicCaseResults: SubmissionPublicCaseResult[];
+  createdAt: string;
+  completedAt: string | null;
+};
+
+export type SubmissionListItem = {
+  id: string;
+  problemId: string;
+  problemSlug: string;
+  problemTitle: string;
+  problemVersion: number;
+  kind: SubmissionKind;
+  language: ExecutionLanguage;
+  status: SubmissionStatus;
+  verdict: SubmissionVerdict | null;
+  statusSeq: number;
+  executionMode: "mock" | "judge0" | "disabled";
+  isSimulated: boolean;
+  passedCount: number;
+  totalCount: number;
+  hiddenSummary: SubmissionHiddenSummary;
+  runtimeMs: number | null;
+  memoryKb: number | null;
+  createdAt: string;
+  completedAt: string | null;
+};
+
 export type ProblemPublicSummary = {
   id: string;
   slug: string;

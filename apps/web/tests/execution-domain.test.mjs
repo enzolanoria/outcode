@@ -36,6 +36,7 @@ const {
   createDisabledExecutionEngine,
   createMockExecutionEngine,
   getExecutionEngine,
+  isMockExecutionAllowed,
   resolveExecutionEngineConfig,
 } = await import("../src/lib/execution/engine.ts");
 
@@ -213,7 +214,33 @@ test("execution engine defaults to disabled, rejects unapproved live modes in 06
   assert.throws(() => getExecutionEngine({ EXECUTION_ENGINE: "mock" }));
   assert.equal(createDisabledExecutionEngine().kind, "disabled");
 
-  // Mock adapter is strictly blocked in production or when public execution is enabled.
+  // Mock adapter is strictly blocked in production, public mode, non-loopback URLs, or when external origins exist.
+  assert.equal(
+    isMockExecutionAllowed({
+      NODE_ENV: "production",
+      OUTCODE_ALLOW_MOCK_EXECUTION_IN_LOCAL_TEST: "true",
+      BETTER_AUTH_URL: "https://outcode.example.com",
+    }),
+    false,
+  );
+  assert.equal(
+    isMockExecutionAllowed({
+      NODE_ENV: "production",
+      OUTCODE_ALLOW_MOCK_EXECUTION_IN_LOCAL_TEST: "true",
+      BETTER_AUTH_URL: "http://127.0.0.1:3000",
+      REALTIME_ALLOWED_ORIGINS: "https://outcode.example.com",
+    }),
+    false,
+  );
+  assert.equal(
+    isMockExecutionAllowed({
+      NODE_ENV: "production",
+      OUTCODE_ALLOW_MOCK_EXECUTION_IN_LOCAL_TEST: "true",
+      BETTER_AUTH_URL: "http://127.0.0.1:3000",
+      EXECUTION_PUBLIC_ENABLED: "false",
+    }),
+    true,
+  );
   assert.throws(() =>
     createMockExecutionEngine(
       () => ({
@@ -274,4 +301,48 @@ test("execution engine defaults to disabled, rejects unapproved live modes in 06
   });
   assert.equal(validMock.ok, true);
   assert.equal(validMock.verdict, "accepted");
+});
+
+test("submission rate limiter enforces per-action windows and strict input schema rejects invalid payloads", async () => {
+  const { createSubmissionRateLimiter } = await import("../src/lib/execution/rate-limit.ts");
+  const { createSubmissionInputSchema } = await import("../src/lib/execution/validation.ts");
+
+  const limiter = createSubmissionRateLimiter({
+    run: { windowMs: 60_000, max: 2 },
+    submit: { windowMs: 60_000, max: 1 },
+    read: { windowMs: 60_000, max: 5 },
+  });
+
+  const now = 1_700_000_000_000;
+  assert.equal(limiter.consume("submit", "alice", now).allowed, true);
+  const blocked = limiter.consume("submit", "alice", now + 1_000);
+  assert.equal(blocked.allowed, false);
+  assert.ok(blocked.retryAfterMs > 0);
+  // Separate bucket for run & separate user are unaffected.
+  assert.equal(limiter.consume("run", "alice", now + 1_000).allowed, true);
+  assert.equal(limiter.consume("submit", "bob", now + 1_000).allowed, true);
+  // Window expiry restores quota cleanly.
+  assert.equal(limiter.consume("submit", "alice", now + 60_001).allowed, true);
+
+  assert.equal(
+    createSubmissionInputSchema.safeParse({
+      problemSlug: "pair-signal",
+      language: "python",
+      kind: "submit",
+      sourceCode: "print(1)",
+      customInput: "disallowed-on-submit",
+    }).success,
+    false,
+  );
+  assert.equal(
+    createSubmissionInputSchema.safeParse({
+      problemSlug: "pair-signal",
+      language: "python",
+      kind: "run",
+      sourceCode: "print(1)",
+      customInput: "1 2\n",
+      clientRequestId: "req-1",
+    }).success,
+    true,
+  );
 });

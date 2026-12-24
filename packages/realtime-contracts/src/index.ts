@@ -2,6 +2,8 @@ import { z } from "zod";
 
 export const REALTIME_PG_CHANNEL = "outcode_room_events";
 export const REALTIME_SESSION_PG_CHANNEL = "outcode_session_events";
+export const REALTIME_SUBMISSION_PG_CHANNEL = "outcode_submission_events";
+export const EXECUTION_JOBS_PG_CHANNEL = "outcode_execution_jobs";
 export const REALTIME_TICKET_VERSION = 1 as const;
 export const REALTIME_TICKET_TTL_MS = 30_000;
 export const REALTIME_TICKET_MIN_SECRET_LENGTH = 32;
@@ -43,6 +45,26 @@ export const pgRoomNotificationSchema = z.strictObject({
 });
 export type PgRoomNotification = z.infer<typeof pgRoomNotificationSchema>;
 
+export const REALTIME_TICKET_SCOPES = ["room", "user"] as const;
+export type RealtimeTicketScope = (typeof REALTIME_TICKET_SCOPES)[number];
+
+export const SUBMISSION_NOTIFICATION_KINDS = ["run", "submit"] as const;
+export const SUBMISSION_NOTIFICATION_STATUSES = [
+  "queued",
+  "running",
+  "completed",
+  "failed",
+] as const;
+export const SUBMISSION_NOTIFICATION_VERDICTS = [
+  "accepted",
+  "wrong_answer",
+  "compilation_error",
+  "runtime_error",
+  "time_limit_exceeded",
+  "memory_limit_exceeded",
+  "internal_error",
+] as const;
+
 // Strict notification envelope sent over PostgreSQL NOTIFY when a user session is revoked (sign-out).
 // Contains non-credential identifiers only — never session tokens or secrets.
 export const pgSessionNotificationSchema = z.strictObject({
@@ -53,8 +75,24 @@ export const pgSessionNotificationSchema = z.strictObject({
 });
 export type PgSessionNotification = z.infer<typeof pgSessionNotificationSchema>;
 
-export const realtimeTicketPayloadSchema = z.strictObject({
+// Strict notification envelope sent over PostgreSQL NOTIFY for submission lifecycle changes.
+// Contains only identifiers and aggregate status metadata — never source code, outputs, or hidden test data.
+export const pgSubmissionNotificationSchema = z.strictObject({
+  submissionId: z.string().uuid(),
+  userId: entityIdSchema,
+  problemId: z.string().uuid(),
+  kind: z.enum(SUBMISSION_NOTIFICATION_KINDS),
+  status: z.enum(SUBMISSION_NOTIFICATION_STATUSES),
+  verdict: z.enum(SUBMISSION_NOTIFICATION_VERDICTS).nullable(),
+  statusSeq: z.number().int().positive(),
+  isSimulated: z.boolean(),
+  emittedAtMs: z.number().int().nonnegative(),
+});
+export type PgSubmissionNotification = z.infer<typeof pgSubmissionNotificationSchema>;
+
+export const roomRealtimeTicketPayloadSchema = z.strictObject({
   v: z.literal(REALTIME_TICKET_VERSION),
+  scope: z.literal("room").default("room"),
   jti: z.string().uuid(),
   sub: entityIdSchema,
   sid: entityIdSchema,
@@ -62,7 +100,43 @@ export const realtimeTicketPayloadSchema = z.strictObject({
   iat: z.number().int().nonnegative(),
   exp: z.number().int().positive(),
 });
+export type RoomRealtimeTicketPayload = z.infer<typeof roomRealtimeTicketPayloadSchema>;
+
+export const userRealtimeTicketPayloadSchema = z.strictObject({
+  v: z.literal(REALTIME_TICKET_VERSION),
+  scope: z.literal("user"),
+  jti: z.string().uuid(),
+  sub: entityIdSchema,
+  sid: entityIdSchema,
+  iat: z.number().int().nonnegative(),
+  exp: z.number().int().positive(),
+});
+export type UserRealtimeTicketPayload = z.infer<typeof userRealtimeTicketPayloadSchema>;
+
+export const realtimeTicketPayloadSchema = z.union([
+  roomRealtimeTicketPayloadSchema,
+  userRealtimeTicketPayloadSchema,
+]);
 export type RealtimeTicketPayload = z.infer<typeof realtimeTicketPayloadSchema>;
+
+export const submissionUpdatedEventSchema = z.strictObject({
+  submissionId: z.string().uuid(),
+  problemId: z.string().uuid(),
+  kind: z.enum(SUBMISSION_NOTIFICATION_KINDS),
+  status: z.enum(SUBMISSION_NOTIFICATION_STATUSES),
+  verdict: z.enum(SUBMISSION_NOTIFICATION_VERDICTS).nullable(),
+  statusSeq: z.number().int().positive(),
+  isSimulated: z.boolean(),
+  emittedAtMs: z.number().int().nonnegative(),
+});
+export type SubmissionUpdatedEvent = z.infer<typeof submissionUpdatedEventSchema>;
+
+export const userSubscribedAckSchema = z.strictObject({
+  userId: entityIdSchema,
+  bridgeHealthy: z.boolean(),
+  serverTimeMs: z.number().int().nonnegative(),
+});
+export type UserSubscribedAck = z.infer<typeof userSubscribedAckSchema>;
 
 export const roomChangedEventSchema = z.strictObject({
   roomCode: canonicalRoomCodeSchema,
@@ -145,11 +219,16 @@ export type ServerToClientEvents = {
   "room:presence": (event: RoomPresenceEvent) => void;
   "room:bridge_status": (event: RoomBridgeStatusEvent) => void;
   "room:resync": (event: { roomCode: string }) => void;
+  "submission:updated": (event: SubmissionUpdatedEvent) => void;
+  "user:resync": (event: { userId: string }) => void;
 };
 
 export type ClientToServerEvents = {
   "room:subscribe": (
     ack: (response: { ok: true; data: RoomSubscribedAck } | { ok: false; reason: string }) => void,
+  ) => void;
+  "user:subscribe": (
+    ack: (response: { ok: true; data: UserSubscribedAck } | { ok: false; reason: string }) => void,
   ) => void;
   "clock:sync": (
     request: ClockSyncRequest,

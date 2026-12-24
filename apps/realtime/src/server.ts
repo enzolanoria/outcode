@@ -7,19 +7,26 @@ import {
   type ClientToServerEvents,
   type PgRoomNotification,
   type PgSessionNotification,
+  type PgSubmissionNotification,
+  type RealtimeTicketScope,
   type ServerToClientEvents,
 } from "@outcode/realtime-contracts";
 import { createTicketReplayGuard, verifyRealtimeTicket } from "@outcode/realtime-contracts/tickets";
-import { getActiveRoomMemberIds, verifyActiveSessionAndMembership } from "./authz.ts";
+import {
+  getActiveRoomMemberIds,
+  verifyActiveSessionAndMembership,
+  verifyActiveSessionOnly,
+} from "./authz.ts";
 import type { RealtimeServerConfig } from "./config.ts";
 import { createPgNotificationBridge } from "./pg-bridge.ts";
 import { createPresenceTracker } from "./presence.ts";
 import { createFixedWindowLimiter } from "./rate-limit.ts";
 
 type SocketData = {
+  scope: RealtimeTicketScope;
   userId: string;
   sessionId: string;
-  roomCode: string;
+  roomCode: string | null;
   clientIp: string;
   clockLimiter: ReturnType<typeof createFixedWindowLimiter>;
   releasePending?: () => void;
@@ -34,6 +41,10 @@ type TypedSocket = Socket<
 
 function socketRoomKey(roomCode: string): string {
   return `room:${roomCode}`;
+}
+
+function socketUserKey(userId: string): string {
+  return `user:${userId}`;
 }
 
 function resolveClientIp(req: http.IncomingMessage): string {
@@ -57,6 +68,7 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
   const pendingSocketsByUser = new Map<string, number>();
   const pendingSocketsByIp = new Map<string, number>();
   const connectedRooms = new Set<string>();
+  const connectedUserChannels = new Set<string>();
 
   function incrementPending(map: Map<string, number>, key: string) {
     map.set(key, (map.get(key) ?? 0) + 1);
@@ -161,7 +173,7 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
   });
 
   function trackSocket(socket: TypedSocket) {
-    const { userId, clientIp, roomCode } = socket.data;
+    const { scope, userId, clientIp, roomCode } = socket.data;
     let userSet = socketsByUser.get(userId);
     if (!userSet) {
       userSet = new Set();
@@ -176,11 +188,15 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
     }
     ipSet.add(socket.id);
 
-    connectedRooms.add(roomCode);
+    if (scope === "room" && roomCode) {
+      connectedRooms.add(roomCode);
+    } else if (scope === "user") {
+      connectedUserChannels.add(userId);
+    }
   }
 
   function untrackSocket(socket: TypedSocket) {
-    const { userId, clientIp, roomCode } = socket.data;
+    const { scope, userId, clientIp, roomCode } = socket.data;
     const userSet = socketsByUser.get(userId);
     if (userSet) {
       userSet.delete(socket.id);
@@ -193,9 +209,16 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
       if (ipSet.size === 0) socketsByIp.delete(clientIp);
     }
 
-    const roomAdapter = io.sockets.adapter.rooms.get(socketRoomKey(roomCode));
-    if (!roomAdapter || roomAdapter.size === 0) {
-      connectedRooms.delete(roomCode);
+    if (scope === "room" && roomCode) {
+      const roomAdapter = io.sockets.adapter.rooms.get(socketRoomKey(roomCode));
+      if (!roomAdapter || roomAdapter.size === 0) {
+        connectedRooms.delete(roomCode);
+      }
+    } else if (scope === "user") {
+      const userAdapter = io.sockets.adapter.rooms.get(socketUserKey(userId));
+      if (!userAdapter || userAdapter.size === 0) {
+        connectedUserChannels.delete(userId);
+      }
     }
   }
 
@@ -289,10 +312,25 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
     }
   }
 
+  function handleSubmissionNotification(notif: PgSubmissionNotification) {
+    // Emit strictly to the owning user's private channel — never to room channels or other users.
+    io.to(socketUserKey(notif.userId)).emit("submission:updated", {
+      submissionId: notif.submissionId,
+      problemId: notif.problemId,
+      kind: notif.kind,
+      status: notif.status,
+      verdict: notif.verdict,
+      statusSeq: notif.statusSeq,
+      isSimulated: notif.isSimulated,
+      emittedAtMs: notif.emittedAtMs,
+    });
+  }
+
   const pgBridge = createPgNotificationBridge({
     databaseUrl: config.databaseUrl,
     onRoomNotification: handleRoomNotification,
     onSessionNotification: handleSessionNotification,
+    onSubmissionNotification: handleSubmissionNotification,
     onHealthChange(healthy) {
       io.emit("room:bridge_status", { healthy });
       if (healthy) {
@@ -305,11 +343,14 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
           });
           io.to(socketRoomKey(roomCode)).emit("room:resync", { roomCode });
         }
+        for (const userId of connectedUserChannels) {
+          io.to(socketUserKey(userId)).emit("user:resync", { userId });
+        }
       }
     },
   });
 
-  // Handshake middleware: verify single-use HMAC ticket, active session, room membership, and caps.
+  // Handshake middleware: verify single-use HMAC ticket, active session, scope authorization, and caps.
   io.use(async (socket, next) => {
     let releasePending: (() => void) | null = null;
     try {
@@ -321,7 +362,8 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
         return;
       }
 
-      const { jti, exp, sub: userId, sid: sessionId, roomCode } = verified.payload;
+      const payload = verified.payload;
+      const { jti, exp, sub: userId, sid: sessionId, scope } = payload;
       if (!replayGuard.consume(jti, exp)) {
         next(new Error("ticket_replayed"));
         return;
@@ -357,33 +399,60 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
       releasePending = release;
       socket.conn.once("close", release);
 
-      const authz = await verifyActiveSessionAndMembership(pool, {
-        userId,
-        sessionId,
-        roomCode,
-      });
-      if (!authz.ok) {
-        release();
-        next(new Error(authz.reason));
-        return;
+      if (scope === "room") {
+        const roomCode = payload.roomCode;
+        const authz = await verifyActiveSessionAndMembership(pool, {
+          userId,
+          sessionId,
+          roomCode,
+        });
+        if (!authz.ok) {
+          release();
+          next(new Error(authz.reason));
+          return;
+        }
+
+        if (socket.conn.readyState === "closed") {
+          release();
+          next(new Error("disconnected"));
+          return;
+        }
+
+        presence.syncActiveMembers(roomCode, authz.activeMemberIds);
+
+        socket.data = {
+          scope: "room",
+          userId,
+          sessionId,
+          roomCode,
+          clientIp,
+          clockLimiter: createFixedWindowLimiter({ windowMs: 10_000, max: 10, maxKeys: 4 }),
+          releasePending: release,
+        };
+      } else {
+        const authz = await verifyActiveSessionOnly(pool, { userId, sessionId });
+        if (!authz.ok) {
+          release();
+          next(new Error(authz.reason));
+          return;
+        }
+
+        if (socket.conn.readyState === "closed") {
+          release();
+          next(new Error("disconnected"));
+          return;
+        }
+
+        socket.data = {
+          scope: "user",
+          userId,
+          sessionId,
+          roomCode: null,
+          clientIp,
+          clockLimiter: createFixedWindowLimiter({ windowMs: 10_000, max: 10, maxKeys: 4 }),
+          releasePending: release,
+        };
       }
-
-      if (socket.conn.readyState === "closed") {
-        release();
-        next(new Error("disconnected"));
-        return;
-      }
-
-      presence.syncActiveMembers(roomCode, authz.activeMemberIds);
-
-      socket.data = {
-        userId,
-        sessionId,
-        roomCode,
-        clientIp,
-        clockLimiter: createFixedWindowLimiter({ windowMs: 10_000, max: 10, maxKeys: 4 }),
-        releasePending: release,
-      };
 
       next();
     } catch {
@@ -393,15 +462,24 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
   });
 
   io.on("connection", (socket) => {
-    const { userId, roomCode } = socket.data;
+    const { scope, userId, sessionId, roomCode } = socket.data;
     trackSocket(socket);
     socket.data.releasePending?.();
     socket.data.releasePending = undefined;
-    void socket.join(socketRoomKey(roomCode));
-    presence.connect(roomCode, userId, socket.id);
+
+    if (scope === "room" && roomCode) {
+      void socket.join(socketRoomKey(roomCode));
+      presence.connect(roomCode, userId, socket.id);
+    } else if (scope === "user") {
+      void socket.join(socketUserKey(userId));
+    }
 
     socket.on("room:subscribe", async (ack) => {
       if (typeof ack !== "function") return;
+      if (scope !== "room" || !roomCode) {
+        ack({ ok: false, reason: "wrong_scope" });
+        return;
+      }
       try {
         const activeIds = await getActiveRoomMemberIds(pool, roomCode);
         if (!activeIds.includes(userId)) {
@@ -418,6 +496,32 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
             roomCode,
             presenceSeq: snapshot.presenceSeq,
             members: snapshot.members,
+            bridgeHealthy: pgBridge.isHealthy(),
+            serverTimeMs: Date.now(),
+          },
+        });
+      } catch {
+        ack({ ok: false, reason: "subscribe_failed" });
+      }
+    });
+
+    socket.on("user:subscribe", async (ack) => {
+      if (typeof ack !== "function") return;
+      if (scope !== "user") {
+        ack({ ok: false, reason: "wrong_scope" });
+        return;
+      }
+      try {
+        const authz = await verifyActiveSessionOnly(pool, { userId, sessionId });
+        if (!authz.ok) {
+          ack({ ok: false, reason: authz.reason });
+          socket.disconnect(true);
+          return;
+        }
+        ack({
+          ok: true,
+          data: {
+            userId,
             bridgeHealthy: pgBridge.isHealthy(),
             serverTimeMs: Date.now(),
           },
@@ -451,7 +555,9 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
     });
 
     socket.on("disconnect", () => {
-      presence.disconnect(roomCode, userId, socket.id);
+      if (scope === "room" && roomCode) {
+        presence.disconnect(roomCode, userId, socket.id);
+      }
       untrackSocket(socket);
     });
   });
@@ -460,28 +566,47 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
     if (revalidating || io.sockets.sockets.size === 0) return;
     revalidating = true;
     try {
-      // Deduplicate checks by (sessionId, userId, roomCode) so multi-tab users incur one DB lookup.
-      const groups = new Map<
+      // Deduplicate checks by (sessionId, userId, roomCode) for room sockets and (sessionId, userId)
+      // for user-scoped sockets so multi-tab users incur one DB lookup per scope.
+      const roomGroups = new Map<
         string,
         { sessionId: string; userId: string; roomCode: string; sockets: TypedSocket[] }
       >();
+      const userGroups = new Map<
+        string,
+        { sessionId: string; userId: string; sockets: TypedSocket[] }
+      >();
 
       for (const sock of io.sockets.sockets.values()) {
-        const key = `${sock.data.sessionId}:${sock.data.userId}:${sock.data.roomCode}`;
-        let group = groups.get(key);
-        if (!group) {
-          group = {
-            sessionId: sock.data.sessionId,
-            userId: sock.data.userId,
-            roomCode: sock.data.roomCode,
-            sockets: [],
-          };
-          groups.set(key, group);
+        if (sock.data.scope === "room" && sock.data.roomCode) {
+          const key = `${sock.data.sessionId}:${sock.data.userId}:${sock.data.roomCode}`;
+          let group = roomGroups.get(key);
+          if (!group) {
+            group = {
+              sessionId: sock.data.sessionId,
+              userId: sock.data.userId,
+              roomCode: sock.data.roomCode,
+              sockets: [],
+            };
+            roomGroups.set(key, group);
+          }
+          group.sockets.push(sock);
+        } else if (sock.data.scope === "user") {
+          const key = `${sock.data.sessionId}:${sock.data.userId}`;
+          let group = userGroups.get(key);
+          if (!group) {
+            group = {
+              sessionId: sock.data.sessionId,
+              userId: sock.data.userId,
+              sockets: [],
+            };
+            userGroups.set(key, group);
+          }
+          group.sockets.push(sock);
         }
-        group.sockets.push(sock);
       }
 
-      for (const group of groups.values()) {
+      for (const group of roomGroups.values()) {
         try {
           const authz = await verifyActiveSessionAndMembership(pool, {
             userId: group.userId,
@@ -509,6 +634,22 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
             } else if (authz.reason === "kicked" || authz.reason === "not_member") {
               presence.removeMember(group.roomCode, group.userId);
             }
+            for (const sock of group.sockets) {
+              sock.disconnect(true);
+            }
+          }
+        } catch {
+          // Transient DB error during periodic revalidation: preserve socket until next sweep.
+        }
+      }
+
+      for (const group of userGroups.values()) {
+        try {
+          const authz = await verifyActiveSessionOnly(pool, {
+            userId: group.userId,
+            sessionId: group.sessionId,
+          });
+          if (!authz.ok) {
             for (const sock of group.sockets) {
               sock.disconnect(true);
             }
@@ -570,6 +711,7 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
       pendingSocketsByUser.clear();
       pendingSocketsByIp.clear();
       connectedRooms.clear();
+      connectedUserChannels.clear();
     },
   };
 }

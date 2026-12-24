@@ -97,6 +97,42 @@ export async function verifyActiveSessionAndMembership(
   };
 }
 
+export type UserRealtimeAuthzResult =
+  { ok: true } | { ok: false; reason: "session_invalid" | "profile_required" };
+
+/**
+ * Verifies that a user-scoped realtime ticket's session is still active/unexpired in PostgreSQL
+ * and that the user has a completed PlayerProfile.
+ */
+export async function verifyActiveSessionOnly(
+  pool: pg.Pool,
+  {
+    userId,
+    sessionId,
+  }: {
+    userId: string;
+    sessionId: string;
+  },
+): Promise<UserRealtimeAuthzResult> {
+  const sessionResult = await pool.query<{ id: string }>(
+    'SELECT "id" FROM "session" WHERE "id" = $1 AND "userId" = $2 AND "expiresAt" > (NOW() AT TIME ZONE \'UTC\') LIMIT 1',
+    [sessionId, userId],
+  );
+  if (sessionResult.rowCount === 0) {
+    return { ok: false, reason: "session_invalid" };
+  }
+
+  const profileResult = await pool.query<{ userId: string }>(
+    'SELECT "userId" FROM "player_profile" WHERE "userId" = $1 LIMIT 1',
+    [userId],
+  );
+  if (profileResult.rowCount === 0) {
+    return { ok: false, reason: "profile_required" };
+  }
+
+  return { ok: true };
+}
+
 export async function getActiveRoomMemberIds(pool: pg.Pool, roomCode: string): Promise<string[]> {
   const result = await pool.query<{ userId: string }>(
     `SELECT rm."userId"

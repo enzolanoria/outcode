@@ -118,6 +118,71 @@ export function createDisabledExecutionEngine(): ExecutionEngine {
   };
 }
 
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+function isLoopbackAuthUrl(rawUrl: string | undefined): boolean {
+  if (!rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    return (
+      ["http:", "https:"].includes(parsed.protocol) &&
+      LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Mock execution is strictly restricted to non-public development/test contexts.
+ * In NODE_ENV=production it is rejected unless an explicit local loopback test harness flag is set
+ * alongside a loopback BETTER_AUTH_URL.
+ */
+export function isMockExecutionAllowed(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  const publicEnabled = (env.EXECUTION_PUBLIC_ENABLED ?? "false").trim().toLowerCase() === "true";
+  if (publicEnabled) return false;
+
+  const nodeEnv = (env.NODE_ENV ?? "").trim().toLowerCase();
+  if (nodeEnv !== "production") return true;
+
+  const localTestOptIn =
+    (env.OUTCODE_ALLOW_MOCK_EXECUTION_IN_LOCAL_TEST ?? "false").trim().toLowerCase() === "true";
+  const hasExternalOrigins = Boolean(env.REALTIME_ALLOWED_ORIGINS?.trim());
+  return localTestOptIn && !hasExternalOrigins && isLoopbackAuthUrl(env.BETTER_AUTH_URL);
+}
+
+export type SubmissionExecutionAvailability =
+  | { enabled: true; mode: "mock"; isSimulated: true }
+  | { enabled: false; reason: "execution_disabled"; message: string };
+
+/**
+ * Resolves whether submission enqueueing is permitted in the current environment.
+ * Keeps real execution disabled until sandbox verification is approved, and ensures
+ * disabled mode rejects submissions before creating any queued jobs.
+ */
+export function resolveSubmissionExecutionAvailability(
+  env: Record<string, string | undefined> = process.env,
+): SubmissionExecutionAvailability {
+  const config = resolveExecutionEngineConfig(env);
+  if (config.mode === "mock" && isMockExecutionAllowed(env)) {
+    return {
+      enabled: true,
+      mode: "mock",
+      isSimulated: true,
+    };
+  }
+  return {
+    enabled: false,
+    reason: "execution_disabled",
+    message:
+      config.mode === "judge0"
+        ? "Live sandbox code execution is not enabled yet. Sandbox verification is required before accepting submissions."
+        : "Code execution is currently disabled on this instance.",
+  };
+}
+
 /**
  * DEVELOPMENT/TEST-ONLY mock adapter for automated tests and mock-first development.
  * Never executes submitted source code; delegates to an explicit deterministic stub.
@@ -127,9 +192,7 @@ export function createMockExecutionEngine(
   handler: (request: ExecutionRequest) => Promise<ExecutionRawResult> | ExecutionRawResult,
   env: Record<string, string | undefined> = process.env,
 ): ExecutionEngine {
-  const nodeEnv = (env.NODE_ENV ?? "").trim().toLowerCase();
-  const publicEnabled = (env.EXECUTION_PUBLIC_ENABLED ?? "false").trim().toLowerCase() === "true";
-  if (nodeEnv === "production" || publicEnabled) {
+  if (!isMockExecutionAllowed(env)) {
     throw new Error(
       "Mock execution engine is restricted to non-production development and test contexts.",
     );
@@ -157,6 +220,6 @@ export function getExecutionEngine(
     return createDisabledExecutionEngine();
   }
   throw new Error(
-    `Execution engine mode "${config.mode}" is not enabled in Subphase 06A. Complete sandbox approval and Subphase 06B before enabling live execution.`,
+    `Execution engine mode "${config.mode}" is not enabled in Phase 06. Complete sandbox approval before enabling live execution.`,
   );
 }

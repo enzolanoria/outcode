@@ -1,6 +1,8 @@
+import { z } from "zod";
 import {
   isValidRealtimeSecret,
   mintRealtimeTicket,
+  mintUserRealtimeTicket,
   resolveAllowedRealtimeOrigins,
 } from "@outcode/realtime-contracts/tickets";
 import { getPrisma } from "@/lib/db";
@@ -15,6 +17,15 @@ const PRIVATE_HEADERS = {
 };
 
 const DEFAULT_REALTIME_URL = "http://127.0.0.1:4001";
+
+const userTicketRequestSchema = z.strictObject({
+  scope: z.literal("user"),
+});
+
+const roomTicketRequestSchema = z.union([
+  roomCodeInputSchema,
+  roomCodeInputSchema.extend({ scope: z.literal("room") }),
+]);
 
 function jsonResponse(body: unknown, status: number, extraHeaders?: Record<string, string>) {
   return Response.json(body, {
@@ -62,12 +73,19 @@ export async function POST(request: Request) {
   try {
     rawBody = await request.json();
   } catch {
-    return jsonResponse({ status: "invalid", error: "Enter a valid 6-character room code." }, 400);
+    return jsonResponse({ status: "invalid", error: "Invalid realtime ticket request." }, 400);
   }
 
-  const parsed = roomCodeInputSchema.safeParse(rawBody);
-  if (!parsed.success) {
-    return jsonResponse({ status: "invalid", error: parsed.error.issues[0].message }, 400);
+  const userReq = userTicketRequestSchema.safeParse(rawBody);
+  const roomReq = userReq.success ? null : roomTicketRequestSchema.safeParse(rawBody);
+  if (!userReq.success && !roomReq?.success) {
+    return jsonResponse(
+      {
+        status: "invalid",
+        error: roomReq?.error.issues[0]?.message ?? "Enter a valid 6-character room code.",
+      },
+      400,
+    );
   }
 
   const limit = roomRateLimiter.consume("realtime_token", profile.userId);
@@ -83,7 +101,30 @@ export async function POST(request: Request) {
     return jsonResponse({ status: "realtime_unavailable" }, 503);
   }
 
-  const authz = await authorizeRealtimeConnection(getPrisma(), profile.userId, parsed.data.code);
+  if (userReq.success) {
+    const ticket = mintUserRealtimeTicket({
+      userId: profile.userId,
+      sessionId: session.session.id,
+      secret,
+    });
+    return jsonResponse(
+      {
+        status: "ok",
+        scope: "user",
+        token: ticket.token,
+        expiresAt: ticket.expiresAt,
+        url: resolveRealtimeUrl(),
+        userId: profile.userId,
+      },
+      200,
+    );
+  }
+
+  if (!roomReq || !roomReq.success) {
+    return jsonResponse({ status: "invalid", error: "Enter a valid 6-character room code." }, 400);
+  }
+
+  const authz = await authorizeRealtimeConnection(getPrisma(), profile.userId, roomReq.data.code);
   switch (authz.status) {
     case "not_found":
       return jsonResponse({ status: "not_found" }, 404);
@@ -102,6 +143,7 @@ export async function POST(request: Request) {
       return jsonResponse(
         {
           status: "ok",
+          scope: "room",
           token: ticket.token,
           expiresAt: ticket.expiresAt,
           url: resolveRealtimeUrl(),

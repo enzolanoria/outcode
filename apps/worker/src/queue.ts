@@ -1,0 +1,739 @@
+import { randomUUID } from "node:crypto";
+import type pg from "pg";
+import {
+  pgSubmissionNotificationSchema,
+  REALTIME_SUBMISSION_PG_CHANNEL,
+} from "@outcode/realtime-contracts";
+import type { RetentionPolicyConfig } from "./config.ts";
+import type { EvaluationTestCase, SubmissionEvaluationOutcome } from "./evaluator.ts";
+import type { WorkerEffectiveLimits, WorkerLanguage, WorkerVerdict } from "./execution-engine.ts";
+
+export type ClaimedExecutionJob = {
+  jobId: string;
+  submissionId: string;
+  userId: string;
+  problemId: string;
+  problemRevisionId: string;
+  kind: "run" | "submit";
+  language: WorkerLanguage;
+  sourceCode: string;
+  customInput: string | null;
+  attemptCount: number;
+  maxAttempts: number;
+  leaseOwner: string;
+  leaseToken: string;
+  isSimulated: boolean;
+  effectiveLimits: WorkerEffectiveLimits;
+  testCases: EvaluationTestCase[];
+};
+
+export function computeSubmissionStatusSeq(
+  status: "queued" | "running" | "completed" | "failed",
+  attemptCount: number,
+): number {
+  const safeAttempt = Math.max(0, Math.floor(attemptCount));
+  switch (status) {
+    case "queued":
+      return safeAttempt * 2 + 1;
+    case "running":
+      return Math.max(1, safeAttempt) * 2;
+    case "completed":
+    case "failed":
+      return 1_000 + safeAttempt;
+  }
+}
+
+function extractEffectiveLimits(
+  evaluationConfig: unknown,
+  language: WorkerLanguage,
+): { limits: WorkerEffectiveLimits; isSimulated: boolean } {
+  const defaults: WorkerEffectiveLimits = {
+    language,
+    cpuTimeLimitMs: language === "python" ? 5_000 : language === "javascript" ? 4_000 : 2_000,
+    wallTimeLimitMs: language === "python" ? 10_000 : language === "javascript" ? 8_000 : 5_000,
+    memoryLimitKb: language === "javascript" ? 393_216 : 262_144,
+    compileTimeoutMs: language === "cpp" ? 10_000 : null,
+  };
+
+  if (
+    !evaluationConfig ||
+    typeof evaluationConfig !== "object" ||
+    Array.isArray(evaluationConfig)
+  ) {
+    return { limits: defaults, isSimulated: false };
+  }
+
+  const obj = evaluationConfig as Record<string, unknown>;
+  const isSimulated = obj.isSimulated === true || obj.engineMode === "mock";
+  const rawLimits = obj.effectiveLimits;
+  if (rawLimits && typeof rawLimits === "object" && !Array.isArray(rawLimits)) {
+    const l = rawLimits as Record<string, unknown>;
+    return {
+      isSimulated,
+      limits: {
+        language,
+        cpuTimeLimitMs:
+          typeof l.cpuTimeLimitMs === "number" ? l.cpuTimeLimitMs : defaults.cpuTimeLimitMs,
+        wallTimeLimitMs:
+          typeof l.wallTimeLimitMs === "number" ? l.wallTimeLimitMs : defaults.wallTimeLimitMs,
+        memoryLimitKb:
+          typeof l.memoryLimitKb === "number" ? l.memoryLimitKb : defaults.memoryLimitKb,
+        compileTimeoutMs:
+          typeof l.compileTimeoutMs === "number" || l.compileTimeoutMs === null
+            ? (l.compileTimeoutMs as number | null)
+            : defaults.compileTimeoutMs,
+      },
+    };
+  }
+
+  return { limits: defaults, isSimulated };
+}
+
+async function emitSubmissionNotify(
+  client: pg.PoolClient,
+  payload: {
+    submissionId: string;
+    userId: string;
+    problemId: string;
+    kind: "run" | "submit";
+    status: "queued" | "running" | "completed" | "failed";
+    verdict: WorkerVerdict | null;
+    statusSeq: number;
+    isSimulated: boolean;
+  },
+) {
+  const envelope = pgSubmissionNotificationSchema.parse({
+    ...payload,
+    emittedAtMs: Date.now(),
+  });
+  await client.query("SELECT pg_notify($1, $2)", [
+    REALTIME_SUBMISSION_PG_CHANNEL,
+    JSON.stringify(envelope),
+  ]);
+}
+
+/**
+ * Transitions abandoned expired jobs that have already exhausted maxAttempts to dead_letter
+ * and marks their Submission as failed/internal_error so players are never stuck on "Running...".
+ */
+export async function reclaimExhaustedExpiredJobs(pool: pg.Pool): Promise<number> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    const expired = await client.query<{
+      jobId: string;
+      submissionId: string;
+      attemptCount: number;
+      userId: string;
+      problemId: string;
+      kind: "run" | "submit";
+      evaluationConfig: unknown;
+    }>(
+      `SELECT
+         j."id" AS "jobId",
+         j."submissionId",
+         j."attemptCount",
+         s."userId",
+         s."problemId",
+         s."kind",
+         s."evaluationConfig"
+       FROM "execution_job" j
+       INNER JOIN "submission" s ON s."id" = j."submissionId"
+       WHERE j."status" IN ('leased', 'running')
+         AND j."leaseExpiresAt" <= (NOW() AT TIME ZONE 'UTC')
+         AND j."attemptCount" >= j."maxAttempts"
+       ORDER BY j."leaseExpiresAt" ASC
+       FOR UPDATE OF j SKIP LOCKED
+       LIMIT 25`,
+    );
+
+    for (const row of expired.rows) {
+      await client.query(
+        `UPDATE "execution_job"
+         SET "status" = 'dead_letter',
+             "leaseOwner" = NULL,
+             "leaseToken" = NULL,
+             "leaseExpiresAt" = NULL,
+             "lastError" = 'lease_expired_max_attempts',
+             "completedAt" = (NOW() AT TIME ZONE 'UTC'),
+             "updatedAt" = (NOW() AT TIME ZONE 'UTC')
+         WHERE "id" = $1`,
+        [row.jobId],
+      );
+
+      await client.query(
+        `UPDATE "submission"
+         SET "status" = 'failed',
+             "verdict" = 'internal_error',
+             "completedAt" = (NOW() AT TIME ZONE 'UTC')
+         WHERE "id" = $1 AND "status" IN ('queued', 'running')`,
+        [row.submissionId],
+      );
+
+      const { isSimulated } = extractEffectiveLimits(row.evaluationConfig, "python");
+      await emitSubmissionNotify(client, {
+        submissionId: row.submissionId,
+        userId: row.userId,
+        problemId: row.problemId,
+        kind: row.kind,
+        status: "failed",
+        verdict: "internal_error",
+        statusSeq: computeSubmissionStatusSeq("failed", row.attemptCount),
+        isSimulated,
+      });
+    }
+
+    await client.query("COMMIT");
+    return expired.rowCount ?? 0;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Atomically claims the next runnable queued or abandoned-expired job using
+ * SELECT ... FOR UPDATE SKIP LOCKED with a unique lease fencing token.
+ */
+export async function claimNextExecutionJob(
+  pool: pg.Pool,
+  params: { workerId: string; leaseDurationMs: number },
+): Promise<ClaimedExecutionJob | null> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const leaseToken = randomUUID();
+
+    const claimed = await client.query<{
+      jobId: string;
+      submissionId: string;
+      attemptCount: number;
+      maxAttempts: number;
+      leaseOwner: string;
+      leaseToken: string;
+    }>(
+      `WITH candidate AS (
+         SELECT j."id"
+         FROM "execution_job" j
+         WHERE (
+           (j."status" = 'queued' AND j."nextRunAt" <= (NOW() AT TIME ZONE 'UTC'))
+           OR (
+             j."status" IN ('leased', 'running')
+             AND j."leaseExpiresAt" <= (NOW() AT TIME ZONE 'UTC')
+           )
+         )
+           AND j."attemptCount" < j."maxAttempts"
+         ORDER BY j."nextRunAt" ASC, j."createdAt" ASC
+         FOR UPDATE OF j SKIP LOCKED
+         LIMIT 1
+       )
+       UPDATE "execution_job" j
+       SET "status" = 'running',
+           "attemptCount" = j."attemptCount" + 1,
+           "leaseOwner" = $1,
+           "leaseToken" = $2,
+           "leaseExpiresAt" = (NOW() AT TIME ZONE 'UTC') + ($3::int * INTERVAL '1 millisecond'),
+           "startedAt" = COALESCE(j."startedAt", (NOW() AT TIME ZONE 'UTC')),
+           "updatedAt" = (NOW() AT TIME ZONE 'UTC')
+       FROM candidate
+       WHERE j."id" = candidate."id"
+       RETURNING
+         j."id" AS "jobId",
+         j."submissionId",
+         j."attemptCount",
+         j."maxAttempts",
+         j."leaseOwner",
+         j."leaseToken"`,
+      [params.workerId, leaseToken, params.leaseDurationMs],
+    );
+
+    const jobRow = claimed.rows[0];
+    if (!jobRow) {
+      await client.query("COMMIT");
+      return null;
+    }
+
+    const subRes = await client.query<{
+      id: string;
+      userId: string;
+      problemId: string;
+      problemRevisionId: string;
+      kind: "run" | "submit";
+      language: WorkerLanguage;
+      sourceCode: string;
+      customInput: string | null;
+      evaluationConfig: unknown;
+    }>(
+      `UPDATE "submission"
+       SET "status" = 'running'
+       WHERE "id" = $1 AND "status" IN ('queued', 'running')
+       RETURNING
+         "id",
+         "userId",
+         "problemId",
+         "problemRevisionId",
+         "kind",
+         "language",
+         "sourceCode",
+         "customInput",
+         "evaluationConfig"`,
+      [jobRow.submissionId],
+    );
+
+    const subRow = subRes.rows[0];
+    if (!subRow) {
+      await client.query("ROLLBACK");
+      return null;
+    }
+
+    const casesRes = await client.query<{
+      id: string;
+      orderIndex: number;
+      input: string;
+      expectedOutput: string;
+      isHidden: boolean;
+    }>(
+      `SELECT "id", "orderIndex", "input", "expectedOutput", "isHidden"
+       FROM "problem_test_case"
+       WHERE "problemRevisionId" = $1
+       ORDER BY "isHidden" ASC, "orderIndex" ASC`,
+      [subRow.problemRevisionId],
+    );
+
+    const { limits, isSimulated } = extractEffectiveLimits(
+      subRow.evaluationConfig,
+      subRow.language,
+    );
+
+    await emitSubmissionNotify(client, {
+      submissionId: subRow.id,
+      userId: subRow.userId,
+      problemId: subRow.problemId,
+      kind: subRow.kind,
+      status: "running",
+      verdict: null,
+      statusSeq: computeSubmissionStatusSeq("running", jobRow.attemptCount),
+      isSimulated,
+    });
+
+    await client.query("COMMIT");
+
+    return {
+      jobId: jobRow.jobId,
+      submissionId: subRow.id,
+      userId: subRow.userId,
+      problemId: subRow.problemId,
+      problemRevisionId: subRow.problemRevisionId,
+      kind: subRow.kind,
+      language: subRow.language,
+      sourceCode: subRow.sourceCode,
+      customInput: subRow.customInput,
+      attemptCount: jobRow.attemptCount,
+      maxAttempts: jobRow.maxAttempts,
+      leaseOwner: jobRow.leaseOwner,
+      leaseToken: jobRow.leaseToken,
+      isSimulated,
+      effectiveLimits: limits,
+      testCases: casesRes.rows,
+    };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function renewExecutionJobLease(
+  pool: pg.Pool,
+  params: {
+    jobId: string;
+    workerId: string;
+    leaseToken: string;
+    leaseDurationMs: number;
+  },
+): Promise<boolean> {
+  const res = await pool.query(
+    `UPDATE "execution_job"
+     SET "leaseExpiresAt" = (NOW() AT TIME ZONE 'UTC') + ($1::int * INTERVAL '1 millisecond'),
+         "updatedAt" = (NOW() AT TIME ZONE 'UTC')
+     WHERE "id" = $2
+       AND "leaseOwner" = $3
+       AND "leaseToken" = $4
+       AND "status" = 'running'
+       AND "leaseExpiresAt" > (NOW() AT TIME ZONE 'UTC')`,
+    [params.leaseDurationMs, params.jobId, params.workerId, params.leaseToken],
+  );
+  return (res.rowCount ?? 0) === 1;
+}
+
+/**
+ * Fenced, idempotent job completion.
+ * Verifies `(id, leaseOwner, leaseToken, status = 'running')` inside a transaction before
+ * replacing case results and committing the authoritative verdict, preventing stale workers
+ * from overwriting reclaimed jobs.
+ */
+export async function completeExecutionJob(
+  pool: pg.Pool,
+  params: {
+    job: ClaimedExecutionJob;
+    outcome: Extract<SubmissionEvaluationOutcome, { ok: true }>;
+  },
+): Promise<{ committed: true } | { committed: false; reason: "stale_lease" }> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    const leaseCheck = await client.query<{ id: string; attemptCount: number }>(
+      `SELECT "id", "attemptCount"
+       FROM "execution_job"
+       WHERE "id" = $1
+         AND "leaseOwner" = $2
+         AND "leaseToken" = $3
+         AND "status" = 'running'
+         AND "leaseExpiresAt" > (NOW() AT TIME ZONE 'UTC')
+       FOR UPDATE`,
+      [params.job.jobId, params.job.leaseOwner, params.job.leaseToken],
+    );
+
+    const fenced = leaseCheck.rows[0];
+    if (!fenced) {
+      await client.query("ROLLBACK");
+      return { committed: false, reason: "stale_lease" };
+    }
+
+    // Idempotent cleanup of any partial case rows from a prior crashed attempt.
+    await client.query('DELETE FROM "submission_case_result" WHERE "submissionId" = $1', [
+      params.job.submissionId,
+    ]);
+
+    for (const tc of params.outcome.caseResults) {
+      await client.query(
+        `INSERT INTO "submission_case_result" (
+           "id",
+           "submissionId",
+           "testCaseId",
+           "orderIndex",
+           "isHidden",
+           "status",
+           "runtimeMs",
+           "memoryKb",
+           "stdout",
+           "stderr"
+         ) VALUES ($1, $2, $3, $4, $5, $6::"SubmissionVerdict", $7, $8, $9, $10)`,
+        [
+          randomUUID(),
+          params.job.submissionId,
+          tc.testCaseId,
+          tc.orderIndex,
+          tc.isHidden,
+          tc.status,
+          tc.runtimeMs,
+          tc.memoryKb,
+          tc.isHidden ? null : tc.stdout,
+          tc.isHidden ? null : tc.stderr,
+        ],
+      );
+    }
+
+    await client.query(
+      `UPDATE "submission"
+       SET "status" = 'completed',
+           "verdict" = $2::"SubmissionVerdict",
+           "passedCount" = $3,
+           "totalCount" = $4,
+           "hiddenPassedCount" = $5,
+           "hiddenTotalCount" = $6,
+           "runtimeMs" = $7,
+           "memoryKb" = $8,
+           "compileOutput" = $9,
+           "completedAt" = (NOW() AT TIME ZONE 'UTC')
+       WHERE "id" = $1`,
+      [
+        params.job.submissionId,
+        params.outcome.verdict,
+        params.outcome.passedCount,
+        params.outcome.totalCount,
+        params.outcome.hiddenPassedCount,
+        params.outcome.hiddenTotalCount,
+        params.outcome.runtimeMs,
+        params.outcome.memoryKb,
+        params.outcome.compileOutput,
+      ],
+    );
+
+    await client.query(
+      `UPDATE "execution_job"
+       SET "status" = 'completed',
+           "leaseOwner" = NULL,
+           "leaseToken" = NULL,
+           "leaseExpiresAt" = NULL,
+           "lastError" = NULL,
+           "completedAt" = (NOW() AT TIME ZONE 'UTC'),
+           "updatedAt" = (NOW() AT TIME ZONE 'UTC')
+       WHERE "id" = $1`,
+      [params.job.jobId],
+    );
+
+    await emitSubmissionNotify(client, {
+      submissionId: params.job.submissionId,
+      userId: params.job.userId,
+      problemId: params.job.problemId,
+      kind: params.job.kind,
+      status: "completed",
+      verdict: params.outcome.verdict,
+      statusSeq: computeSubmissionStatusSeq("completed", fenced.attemptCount),
+      isSimulated: params.job.isSimulated,
+    });
+
+    await client.query("COMMIT");
+    return { committed: true };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Fenced failure handler: requeues with bounded backoff when attempts remain and failure is retryable,
+ * or transitions the job to dead_letter and marks the submission failed/internal_error.
+ */
+export async function failExecutionJobAttempt(
+  pool: pg.Pool,
+  params: {
+    job: ClaimedExecutionJob;
+    retryable: boolean;
+    errorCode: string;
+    retryBackoffMs: readonly number[];
+  },
+): Promise<{ status: "requeued" | "dead_letter" } | { status: "stale_lease" }> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    const leaseCheck = await client.query<{
+      id: string;
+      attemptCount: number;
+      maxAttempts: number;
+    }>(
+      `SELECT "id", "attemptCount", "maxAttempts"
+       FROM "execution_job"
+       WHERE "id" = $1
+         AND "leaseOwner" = $2
+         AND "leaseToken" = $3
+         AND "status" = 'running'
+         AND "leaseExpiresAt" > (NOW() AT TIME ZONE 'UTC')
+       FOR UPDATE`,
+      [params.job.jobId, params.job.leaseOwner, params.job.leaseToken],
+    );
+
+    const fenced = leaseCheck.rows[0];
+    if (!fenced) {
+      await client.query("ROLLBACK");
+      return { status: "stale_lease" };
+    }
+
+    const safeErrorCode = params.errorCode.slice(0, 64);
+    const shouldRetry = params.retryable && fenced.attemptCount < fenced.maxAttempts;
+
+    if (shouldRetry) {
+      const delayMs =
+        params.retryBackoffMs[
+          Math.min(fenced.attemptCount - 1, params.retryBackoffMs.length - 1)
+        ] ?? 15_000;
+
+      await client.query(
+        `UPDATE "execution_job"
+         SET "status" = 'queued',
+             "leaseOwner" = NULL,
+             "leaseToken" = NULL,
+             "leaseExpiresAt" = NULL,
+             "nextRunAt" = (NOW() AT TIME ZONE 'UTC') + ($2::int * INTERVAL '1 millisecond'),
+             "lastError" = $3,
+             "updatedAt" = (NOW() AT TIME ZONE 'UTC')
+         WHERE "id" = $1`,
+        [params.job.jobId, delayMs, safeErrorCode],
+      );
+
+      await client.query(
+        `UPDATE "submission"
+         SET "status" = 'queued'
+         WHERE "id" = $1 AND "status" = 'running'`,
+        [params.job.submissionId],
+      );
+
+      await emitSubmissionNotify(client, {
+        submissionId: params.job.submissionId,
+        userId: params.job.userId,
+        problemId: params.job.problemId,
+        kind: params.job.kind,
+        status: "queued",
+        verdict: null,
+        statusSeq: computeSubmissionStatusSeq("queued", fenced.attemptCount),
+        isSimulated: params.job.isSimulated,
+      });
+
+      await client.query("COMMIT");
+      return { status: "requeued" };
+    }
+
+    await client.query(
+      `UPDATE "execution_job"
+       SET "status" = 'dead_letter',
+           "leaseOwner" = NULL,
+           "leaseToken" = NULL,
+           "leaseExpiresAt" = NULL,
+           "lastError" = $2,
+           "completedAt" = (NOW() AT TIME ZONE 'UTC'),
+           "updatedAt" = (NOW() AT TIME ZONE 'UTC')
+       WHERE "id" = $1`,
+      [params.job.jobId, safeErrorCode],
+    );
+
+    await client.query(
+      `UPDATE "submission"
+       SET "status" = 'failed',
+           "verdict" = 'internal_error',
+           "completedAt" = (NOW() AT TIME ZONE 'UTC')
+       WHERE "id" = $1 AND "status" IN ('queued', 'running')`,
+      [params.job.submissionId],
+    );
+
+    await emitSubmissionNotify(client, {
+      submissionId: params.job.submissionId,
+      userId: params.job.userId,
+      problemId: params.job.problemId,
+      kind: params.job.kind,
+      status: "failed",
+      verdict: "internal_error",
+      statusSeq: computeSubmissionStatusSeq("failed", fenced.attemptCount),
+      isSimulated: params.job.isSimulated,
+    });
+
+    await client.query("COMMIT");
+    return { status: "dead_letter" };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export type RetentionCleanupSummary = {
+  deletedPracticeRuns: number;
+  deletedCompletedJobs: number;
+  deletedPracticeDrafts: number;
+  deletedMatchDrafts: number;
+  deletedIntegrityEvents: number;
+};
+
+/**
+ * Bounded retention cleanup preserving all active jobs and graded submission history (`kind = 'submit'`).
+ */
+export async function runRetentionCleanup(
+  pool: pg.Pool,
+  policy: RetentionPolicyConfig,
+  now: Date = new Date(),
+): Promise<RetentionCleanupSummary> {
+  const batchLimit = Math.max(1, Math.min(policy.batchLimit, 1_000));
+  const practiceRunCutoff = new Date(now.getTime() - policy.practiceRunHours * 3_600_000);
+  const completedJobCutoff = new Date(now.getTime() - policy.completedJobDays * 86_400_000);
+  const practiceDraftCutoff = new Date(
+    now.getTime() - policy.inactivePracticeDraftDays * 86_400_000,
+  );
+  const matchArtifactCutoff = new Date(now.getTime() - policy.matchArtifactDays * 86_400_000);
+
+  // 1. Delete old terminal ephemeral `run` submissions ONLY (never active runs, never graded `submit`).
+  const runsRes = await pool.query(
+    `DELETE FROM "submission"
+     WHERE "id" IN (
+       SELECT "id"
+       FROM "submission"
+       WHERE "kind" = 'run'
+         AND "status" IN ('completed', 'failed')
+         AND "completedAt" IS NOT NULL
+         AND "completedAt" < ($1::timestamptz AT TIME ZONE 'UTC')
+       ORDER BY "completedAt" ASC
+       LIMIT $2
+     )`,
+    [practiceRunCutoff.toISOString(), batchLimit],
+  );
+
+  // 2. Delete old terminal execution_job rows ONLY (never queued/leased/running jobs).
+  // Submission rows remain intact because FK is execution_job.submissionId -> submission.id.
+  const jobsRes = await pool.query(
+    `DELETE FROM "execution_job"
+     WHERE "id" IN (
+       SELECT "id"
+       FROM "execution_job"
+       WHERE "status" IN ('completed', 'failed', 'dead_letter')
+         AND "completedAt" IS NOT NULL
+         AND "completedAt" < ($1::timestamptz AT TIME ZONE 'UTC')
+       ORDER BY "completedAt" ASC
+       LIMIT $2
+     )`,
+    [completedJobCutoff.toISOString(), batchLimit],
+  );
+
+  // 3. Delete inactive practice drafts older than retention window.
+  const practiceDraftsRes = await pool.query(
+    `DELETE FROM "code_draft"
+     WHERE "id" IN (
+       SELECT "id"
+       FROM "code_draft"
+       WHERE "matchId" IS NULL
+         AND "updatedAt" < ($1::timestamptz AT TIME ZONE 'UTC')
+       ORDER BY "updatedAt" ASC
+       LIMIT $2
+     )`,
+    [practiceDraftCutoff.toISOString(), batchLimit],
+  );
+
+  // 4. Delete expired match drafts older than retention window, NEVER deleting drafts for active open rooms.
+  const matchDraftsRes = await pool.query(
+    `DELETE FROM "code_draft"
+     WHERE "id" IN (
+       SELECT d."id"
+       FROM "code_draft" d
+       WHERE d."matchId" IS NOT NULL
+         AND d."updatedAt" < ($1::timestamptz AT TIME ZONE 'UTC')
+         AND NOT EXISTS (
+           SELECT 1
+           FROM "room" r
+           WHERE (r."id" = d."matchId" OR r."code" = d."matchId")
+             AND r."status" <> 'closed'
+             AND r."expiresAt" > (NOW() AT TIME ZONE 'UTC')
+         )
+       ORDER BY d."updatedAt" ASC
+       LIMIT $2
+     )`,
+    [matchArtifactCutoff.toISOString(), batchLimit],
+  );
+
+  // 5. Delete old integrity events.
+  const integrityRes = await pool.query(
+    `DELETE FROM "integrity_event"
+     WHERE "id" IN (
+       SELECT "id"
+       FROM "integrity_event"
+       WHERE "createdAt" < ($1::timestamptz AT TIME ZONE 'UTC')
+       ORDER BY "createdAt" ASC
+       LIMIT $2
+     )`,
+    [matchArtifactCutoff.toISOString(), batchLimit],
+  );
+
+  return {
+    deletedPracticeRuns: runsRes.rowCount ?? 0,
+    deletedCompletedJobs: jobsRes.rowCount ?? 0,
+    deletedPracticeDrafts: practiceDraftsRes.rowCount ?? 0,
+    deletedMatchDrafts: matchDraftsRes.rowCount ?? 0,
+    deletedIntegrityEvents: integrityRes.rowCount ?? 0,
+  };
+}
