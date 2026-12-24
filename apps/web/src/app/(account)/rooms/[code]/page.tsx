@@ -93,7 +93,7 @@ export default async function RoomPage({ params }: { params: Promise<{ code: str
     return (
       <main id="main" className="dashboard-page rooms-page">
         <Container>
-          <RoomLobby snapshot={snapshotResult.snapshot} viewerAvatarFile={profile.avatarFile} />
+          <RoomLobby initialSnapshot={snapshotResult.snapshot} />
         </Container>
       </main>
     );

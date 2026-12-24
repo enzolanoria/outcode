@@ -206,7 +206,9 @@ async function withMemberRoom<T>(
         select: { status: true },
       });
 
-      if (membership?.status === "kicked") return { status: "kicked" as const };
+      if (membership?.status === "kicked") {
+        return { status: "kicked" as const } as { status: "kicked"; snapshot?: undefined };
+      }
       if (!membership) return { status: "not_member" as const };
       if (room.status === "closed") return { status: "closed" as const };
       if (membership.status !== "active") return { status: "not_member" as const };
@@ -862,4 +864,35 @@ export async function getRoomJoinPreview(
   };
 
   return { status: "preview" as const, preview };
+}
+
+export async function getAuthorizedRoomMemberAvatarFile(
+  prisma: PrismaClient,
+  viewerUserId: string,
+  rawCode: string,
+  targetUserId: string,
+  options: ServiceOptions = {},
+): Promise<string | null> {
+  const trimmedTarget = targetUserId.trim();
+  if (!trimmedTarget || trimmedTarget.length > 128) return null;
+
+  const now = resolveNow(options);
+  const room = await loadRoomWithExpiry(prisma, rawCode, now);
+  if (!room || room.status === "closed") return null;
+
+  const userIds = viewerUserId === trimmedTarget ? [viewerUserId] : [viewerUserId, trimmedTarget];
+  const activeMembers = await prisma.roomMember.findMany({
+    where: { roomId: room.id, status: "active", userId: { in: userIds } },
+    select: {
+      userId: true,
+      player: { select: { avatar: true, avatarFile: true } },
+    },
+  });
+
+  const viewerActive = activeMembers.some((member) => member.userId === viewerUserId);
+  const targetMember = activeMembers.find((member) => member.userId === trimmedTarget);
+  if (!viewerActive || !targetMember) return null;
+  if (targetMember.player.avatar !== "custom" || !targetMember.player.avatarFile) return null;
+
+  return targetMember.player.avatarFile;
 }

@@ -221,6 +221,7 @@ test(
       });
 
       let roomCode = "";
+      let roomName = "";
       await t.test(
         "concurrent createRoomAction enforces one-active-room-per-player without duplicates",
         async () => {
@@ -237,11 +238,13 @@ test(
           assert.equal(combined.filter((c) => /"status":"already_in_room"/.test(c)).length, 1);
 
           const rooms = (
-            await db.query('SELECT "id","code" FROM "room" WHERE "hostUserId"=$1', [host.id])
+            await db.query('SELECT "id","code","name" FROM "room" WHERE "hostUserId"=$1', [host.id])
           ).rows;
           assert.equal(rooms.length, 1);
           roomCode = rooms[0].code;
+          roomName = rooms[0].name;
           assert.match(roomCode, /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/);
+          assert.ok(["Friday Rush", "Duplicate Rush"].includes(roomName));
 
           // Dashboard and Rooms hub show active room and set private, no-store on /rooms.
           const hub = await globalThis.fetch(base + "/rooms", {
@@ -251,7 +254,7 @@ test(
           assert.equal(hub.headers.get("cache-control"), "private, no-store");
           const hubHtml = await hub.text();
           assert.match(hubHtml, /Active room/);
-          assert.match(hubHtml, /Friday Rush/);
+          assert.match(hubHtml, new RegExp(roomName));
 
           const dash = await globalThis.fetch(base + "/dashboard", {
             headers: { Cookie: host.cookie },
@@ -279,7 +282,7 @@ test(
           assert.equal(invitePage.headers.get("cache-control"), "private, no-store");
           const inviteHtml = await invitePage.text();
           assert.match(inviteHtml, /Join private room/);
-          assert.match(inviteHtml, /Friday Rush/);
+          assert.match(inviteHtml, new RegExp(roomName));
           assert.doesNotMatch(inviteHtml, new RegExp(host.username));
           assert.doesNotMatch(inviteHtml, new RegExp(secretAvatarFile));
 

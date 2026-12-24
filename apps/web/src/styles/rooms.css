@@ -340,6 +340,7 @@
 
 .room-member-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -347,6 +348,137 @@
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background: var(--color-base);
+}
+
+.room-member-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.room-compact-btn {
+  padding: 0 12px;
+  font-size: 0.8125rem;
+  gap: 6px;
+}
+
+.room-danger-action {
+  color: var(--color-danger);
+}
+
+.room-danger-action:not(:disabled):hover {
+  color: var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 12%, transparent);
+}
+
+.room-danger-btn {
+  border-color: color-mix(in srgb, var(--color-danger) 55%, var(--color-border));
+  color: var(--color-danger);
+}
+
+.room-danger-btn:not(:disabled):hover {
+  border-color: var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 14%, transparent);
+}
+
+.room-ready-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  font: 600 0.75rem/1.4 var(--font-mono);
+  color: var(--color-muted);
+  background: var(--color-surface);
+}
+
+.room-ready-badge[data-ready="true"] {
+  border-color: color-mix(in srgb, var(--color-success) 60%, var(--color-border));
+  color: var(--color-success);
+}
+
+.room-start-bar {
+  display: grid;
+  gap: 14px;
+  width: 100%;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-border);
+}
+
+.room-eligibility-ready {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--color-success) 55%, var(--color-border));
+  border-radius: var(--radius-md);
+  background: var(--color-secondary);
+  color: var(--color-ink);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.room-eligibility-ready svg {
+  margin-top: 2px;
+  color: var(--color-success);
+}
+
+.room-feedback-banner,
+.room-feedback-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  font-size: 0.9375rem;
+}
+
+.room-feedback-banner {
+  border-color: color-mix(in srgb, var(--color-success) 55%, var(--color-border));
+  color: var(--color-ink);
+}
+
+.room-feedback-banner svg {
+  margin-top: 2px;
+  color: var(--color-success);
+}
+
+.room-feedback-error {
+  border-color: color-mix(in srgb, var(--color-danger) 60%, var(--color-border));
+}
+
+.room-staged-lead {
+  margin-top: 10px;
+  max-width: 640px;
+}
+
+.room-rules-box {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-border);
+}
+
+.room-rules-box h3 {
+  font-family: var(--font-display);
+  font-size: 1.0625rem;
+  font-weight: 800;
+}
+
+.room-rules-list {
+  display: grid;
+  gap: 8px;
+  padding-left: 20px;
+  list-style: decimal;
+  color: var(--color-muted);
+  font-size: 0.9375rem;
+  line-height: 1.55;
 }
 
 .room-member-open {
@@ -395,6 +527,8 @@
 
 .room-sidebar-actions {
   width: 100%;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-border);
 }
 
 .room-invite-page {
@@ -407,15 +541,26 @@
   max-width: 600px;
 }
 
+@media (max-width: 1120px) {
+  .room-sidebar-panel .room-mode-picker {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 900px) {
   .rooms-hub-grid,
   .room-lobby-grid {
     grid-template-columns: 1fr;
   }
+
+  .room-sidebar-panel .room-mode-picker {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 520px) {
-  .room-mode-picker {
+  .room-mode-picker,
+  .room-sidebar-panel .room-mode-picker {
     grid-template-columns: 1fr;
   }
 }

@@ -40,6 +40,7 @@ test(
       closeRoom,
       createRoom,
       getActiveRoomForUser,
+      getAuthorizedRoomMemberAvatarFile,
       getRoomJoinPreview,
       getRoomSnapshot,
       joinRoom,
@@ -315,6 +316,30 @@ test(
       assert.equal(updatedMember.hasCustomAvatar, true);
       assert.equal("avatarFile" in updatedMember, false);
 
+      // Room-scoped custom avatar authorization: active co-members succeed; kicked/non-members/preset return null.
+      assert.equal(
+        await getAuthorizedRoomMemberAvatarFile(prisma, "alice", "K7M9P2", joinedUser, { now }),
+        "11111111-1111-4111-8111-111111111111.webp",
+      );
+      assert.equal(
+        await getAuthorizedRoomMemberAvatarFile(prisma, joinedUser, "K7M9P2", joinedUser, { now }),
+        "11111111-1111-4111-8111-111111111111.webp",
+      );
+      assert.equal(
+        await getAuthorizedRoomMemberAvatarFile(prisma, "alice", "K7M9P2", "alice", { now }),
+        null,
+      );
+      assert.equal(
+        await getAuthorizedRoomMemberAvatarFile(prisma, "dave", "K7M9P2", joinedUser, { now }),
+        null,
+      );
+      assert.equal(
+        await getAuthorizedRoomMemberAvatarFile(prisma, rejectedUser, "K7M9P2", joinedUser, {
+          now,
+        }),
+        null,
+      );
+
       // Transfer host -> joinedUser becomes host, alice becomes non-host and unready.
       const transferred = await transferHost(
         prisma,
@@ -355,8 +380,12 @@ test(
       const restaged = await startRoom(prisma, joinedUser, { code: "K7M9P2" }, { now });
       assert.equal(restaged.status, "started");
 
-      // Advance clock past STAGED_ROOM_TTL_MS: alice must NOT be trapped by partial unique index.
+      // Advance clock past STAGED_ROOM_TTL_MS: room-scoped avatar helper triggers expiry and denies access.
       clock = new Date(clock.getTime() + STAGED_ROOM_TTL_MS + 1000);
+      assert.equal(
+        await getAuthorizedRoomMemberAvatarFile(prisma, "alice", "K7M9P2", joinedUser, { now }),
+        null,
+      );
       const createdAfterStagedExpiry = await createRoom(
         prisma,
         "alice",
