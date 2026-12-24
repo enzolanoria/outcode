@@ -38,9 +38,15 @@ For existing local databases, start PostgreSQL and run `pnpm db:migrate` then `p
 
 Signed-in players with completed profiles can access the centralized `/rooms` hub from `/dashboard` or the account navigation to create private lobbies (optional room name, game mode, and 2–8 player capacity) or look up six-character invite codes (`XXX-XXX`) to preview room metadata before explicitly joining. Visiting `/rooms/[code]` shows a safe join confirmation card without exposing player rosters for non-members, and an interactive lobby for members with copyable room codes/invite links, non-host readiness toggles, host-only room settings, confirmed kick/transfer-host/close-room controls, room-scoped custom avatars, match start eligibility, a **Match staged** view with host **Return to lobby** support, and automatic ~2.5-second lobby synchronization that pauses in inactive tabs and preserves unsaved host edits.
 
-## Phase 05A — Real-time contracts, room versioning, and auth tickets
+## Phase 05 — Real-time multiplayer infrastructure
 
-Phase 05A lays the shared foundation for upcoming Socket.IO transport (Phases 05B–05D): `@outcode/realtime-contracts` defines typed event, presence, bridge-health, clock-sync, and single-use HMAC ticket contracts; `Room.version` tracks monotonic room revisions across PostgreSQL mutations with transactional `pg_notify` delivery; and `POST /api/realtime/token` mints short-lived (30-second) connection tickets for active room members when `REALTIME_TOKEN_SECRET` is configured in `apps/web/.env`. Live Socket.IO server, client integration, gameplay, and code execution remain planned for subsequent phases.
+Phase 05 adds live Socket.IO synchronization, multi-tab player presence, server-clock alignment, and resilient HTTP polling fallback across three workspace packages:
+
+- **`packages/realtime-contracts`** defines shared Zod-validated event, presence, bridge-health, clock-sync, session-revocation, and single-use HMAC ticket contracts.
+- **`apps/realtime`** runs a lightweight standalone Socket.IO server (default loopback `http://127.0.0.1:4001`, health endpoint `GET /health`) with exact origin checks, single-use ticket and fail-closed replay protection, active PostgreSQL session and room-membership verification, bounded periodic authorization revalidation, per-user/per-IP connection limits, multi-tab presence with independent `presenceSeq` and reconnect grace periods, RTT-compensated `clock:sync`, and a dedicated PostgreSQL `LISTEN/NOTIFY` bridge (`outcode_room_events` and `outcode_session_events`).
+- **`apps/web`** increments monotonic `Room.version` inside PostgreSQL transactions with transactional `pg_notify` delivery, mints short-lived (30-second) tickets at `POST /api/realtime/token`, emits `session_revoked` notifications on sign-out, and integrates `useRoomRealtime` into `/rooms/[code]` with subscribe-before-snapshot reconciliation, coalesced non-overlapping snapshot fetches, live connection and presence indicators (`Online`, `Reconnecting`, `Offline`, `Presence unknown`), a server-clock-aligned staged timer, a 30-second healthy reconciliation heartbeat, and automatic fallback to 2.5-second HTTP polling whenever either Socket.IO or the PostgreSQL notification bridge becomes unhealthy.
+
+Live gameplay and code execution remain planned for Phase 06 and beyond.
 
 ## Local development
 
@@ -51,13 +57,19 @@ pnpm install
 cp apps/web/.env.example apps/web/.env
 ```
 
-In PowerShell, `cp` is an alias for `Copy-Item`. Edit `apps/web/.env` and choose a local database password for `POSTGRES_PASSWORD` and the matching password in `DATABASE_URL`. Use a URL-safe password or percent-encode it in the URL. Generate a secret using the following command and paste it into `BETTER_AUTH_SECRET`.
+In PowerShell, `cp` is an alias for `Copy-Item`. Edit `apps/web/.env` and choose a local database password for `POSTGRES_PASSWORD` and the matching password in `DATABASE_URL`. Use a URL-safe password or percent-encode it in the URL. Generate two separate 64-character secrets (one for `BETTER_AUTH_SECRET` and one for `REALTIME_TOKEN_SECRET`) using the following command:
 
 ```sh
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
-Start PostgreSQL, apply the migration and launch the app.
+Optional realtime configuration in `apps/web/.env`:
+
+- `NEXT_PUBLIC_REALTIME_URL` — browser realtime server URL (defaults to `http://127.0.0.1:4001`).
+- `REALTIME_HOST` / `REALTIME_PORT` — bind host and port for `@outcode/realtime` (defaults to `127.0.0.1` and `4001`).
+- `REALTIME_ALLOWED_ORIGINS` — optional comma-separated deployment origins allowed alongside loopback defaults derived from `BETTER_AUTH_URL`.
+
+Start PostgreSQL, apply migrations, and launch both the web app and realtime server together:
 
 ```sh
 docker compose --env-file apps/web/.env up -d --wait
@@ -65,39 +77,47 @@ pnpm db:migrate
 pnpm dev
 ```
 
+You can also run `pnpm dev:web` and `pnpm dev:realtime` in separate terminals, or run a production build with `pnpm build` followed by `pnpm start`. If `@outcode/realtime` is stopped or `REALTIME_TOKEN_SECRET` is omitted, rooms automatically continue synchronizing over 2.5-second HTTP polling with presence marked unknown.
+
 Open [127.0.0.1:3000](http://127.0.0.1:3000) or [localhost:3000](http://localhost:3000). Authentication accepts loopback hostnames using the same protocol and port as `BETTER_AUTH_URL`. Stay on one address during a session, since each hostname has its own cookies. Never publish your `.env` or expose this phase on a public host. The database is bound to loopback and its named volume preserves profiles between restarts. Stop it with `docker compose --env-file apps/web/.env down`.
 
 When updating an existing Phase 02 database, run `pnpm install` and `pnpm db:migrate` before restarting the app. The avatar directory `apps/web/storage/avatars` is created on first upload and ignored by Git. Set `OUTCODE_AVATAR_DIR` in `apps/web/.env` to use an alternate writable directory, preferably outside the repository. Back up that directory alongside PostgreSQL if you want to preserve uploaded avatars.
 
 If pnpm is unavailable, use `npx pnpm@11.25.0` in its place. In Windows PowerShell, use `npx.cmd` if script execution is restricted.
 
-| Root command        | Purpose                                               |
-| ------------------- | ----------------------------------------------------- |
-| `pnpm dev`          | Start Next.js in development                          |
-| `pnpm lint`         | Run ESLint with zero warnings allowed                 |
-| `pnpm typecheck`    | Generate route types and run strict TypeScript checks |
-| `pnpm format`       | Format source and documentation with Prettier         |
-| `pnpm format:check` | Check formatting without writing files                |
-| `pnpm build`        | Make the production build                             |
-| `pnpm start`        | Serve an existing production build                    |
-| `pnpm db:generate`  | Generate the Prisma client                            |
-| `pnpm db:migrate`   | Apply checked-in database migrations                  |
+| Root command          | Purpose                                                          |
+| --------------------- | ---------------------------------------------------------------- |
+| `pnpm dev`            | Build contracts and start Next.js + realtime server in parallel  |
+| `pnpm dev:web`        | Start Next.js web app only in development                        |
+| `pnpm dev:realtime`   | Start standalone Socket.IO realtime server only in development   |
+| `pnpm lint`           | Run ESLint with zero warnings allowed across web and realtime    |
+| `pnpm typecheck`      | Run strict TypeScript checks across contracts, realtime, and web |
+| `pnpm format`         | Format source and documentation with Prettier                    |
+| `pnpm format:check`   | Check formatting without writing files                           |
+| `pnpm build`          | Build contracts, realtime server, and Next.js production bundle  |
+| `pnpm start`          | Start both production Next.js and realtime servers in parallel   |
+| `pnpm start:web`      | Serve the production Next.js web build only                      |
+| `pnpm start:realtime` | Serve the compiled production realtime server only               |
+| `pnpm db:generate`    | Generate the Prisma client                                       |
+| `pnpm db:migrate`     | Apply checked-in database migrations                             |
 
 ## Stack and structure
 
-Next.js App Router, React, strict TypeScript, Tailwind CSS, Motion for React, Lucide React, Fontsource variable fonts, Better Auth 1.7, Prisma 7, PostgreSQL 18 and Zod 4. The Prisma CLI and client use matching versions. The pnpm workspace currently contains one app.
+Next.js App Router, React, strict TypeScript, Tailwind CSS, Motion for React, Lucide React, Fontsource variable fonts, Better Auth 1.7, Prisma 7, PostgreSQL 18, Socket.IO 4 and Zod 4. The Prisma CLI and client use matching versions. The pnpm workspace contains `@outcode/web`, `@outcode/realtime`, and `@outcode/realtime-contracts`.
 
-| Path                       | Responsibility                                      |
-| -------------------------- | --------------------------------------------------- |
-| `apps/web/public/branding` | PNG logo, SVG marks and favicon                     |
-| `apps/web/src/app`         | Page composition, layout, metadata and font imports |
-| `apps/web/src/components`  | Shared UI, layout and landing page components       |
-| `apps/web/src/config`      | Typed mode catalog, FAQ, steps and navigation       |
-| `apps/web/src/hooks`       | Match preview clock and lifecycle                   |
-| `apps/web/src/styles`      | Theme, responsive layout and interaction styles     |
-| `apps/web/src/lib`         | Server database client, authentication and sessions |
-| `apps/web/prisma`          | Database schema and SQL migrations                  |
-| `docs`                     | Architecture, design system and phase plan          |
+| Path                          | Responsibility                                                     |
+| ----------------------------- | ------------------------------------------------------------------ |
+| `packages/realtime-contracts` | Shared Zod schemas, event maps, clock sync, and HMAC ticket utils  |
+| `apps/realtime`               | Standalone Socket.IO server, PG LISTEN/NOTIFY bridge, and presence |
+| `apps/web/public/branding`    | PNG logo, SVG marks and favicon                                    |
+| `apps/web/src/app`            | Page composition, layout, metadata, API routes, and Server Actions |
+| `apps/web/src/components`     | Shared UI, layout, landing, account, and multiplayer room views    |
+| `apps/web/src/config`         | Typed mode catalog, FAQ, steps, rooms, and navigation              |
+| `apps/web/src/hooks`          | Match preview clock and realtime room sync hook                    |
+| `apps/web/src/styles`         | Theme, responsive layout and interaction styles                    |
+| `apps/web/src/lib`            | Database client, auth, sessions, room services, and realtime sync  |
+| `apps/web/prisma`             | Database schema and SQL migrations                                 |
+| `docs`                        | Architecture, design system and phase plan                         |
 
 ## Roadmap
 

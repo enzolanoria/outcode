@@ -1,6 +1,6 @@
 # outcode roadmap
 
-Phases 01, 02, 03A, 03B, 03C and 04 (04A–04D) are implemented for local development. Phase 04 delivers private multiplayer rooms, invite codes, host controls, staged matches, room-scoped avatars, and automatic lobby snapshot synchronization. The remaining phases are proposed work. The order describes dependencies and carries no release dates.
+Phases 01, 02, 03A, 03B, 03C, 04 (04A–04D), and 05 (05A–05D) are implemented for local development. Phase 04 delivers private multiplayer rooms, invite codes, host controls, staged matches, room-scoped avatars, and HTTP lobby synchronization; Phase 05 adds the standalone Socket.IO realtime server, PostgreSQL `LISTEN/NOTIFY` bridge, single-use HMAC ticket auth, multi-tab presence, server-clock alignment, and automatic HTTP polling fallback. The remaining phases are proposed work. The order describes dependencies and carries no release dates.
 
 | Phase     | Scope                                   |
 | --------- | --------------------------------------- |

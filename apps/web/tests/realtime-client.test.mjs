@@ -408,15 +408,21 @@ test("bridge outage restores 2.5s HTTP polling and unknown presence, and reconne
     true,
   );
 
-  // PG bridge recovers -> back to live + 30s heartbeat.
+  // PG bridge recovers -> back to live + 30s heartbeat; presence stays "unknown" until fresh room:presence arrives.
   sock1.trigger("room:bridge_status", { healthy: true });
   await flushMicrotasks();
-  await flushMicrotasks();
   assert.equal(controller.getState().connectionState, "live");
+  assert.equal(resolveMemberPresence(controller.getState(), "alice"), "unknown");
   assert.equal(
     [...timers.scheduled.values()].some((t) => t.delayMs === 30_000),
     true,
   );
+  sock1.trigger("room:presence", {
+    roomCode: "K7M9P2",
+    presenceSeq: 2,
+    members: { alice: "online" },
+  });
+  assert.equal(resolveMemberPresence(controller.getState(), "alice"), "online");
 
   // Socket disconnects -> degraded mode + reconnect timer schedules fresh ticket minting.
   const fetchesBeforeDisconnect = snapshotFetches;

@@ -430,9 +430,10 @@ export function createRoomRealtimeController(options: RoomRealtimeControllerOpti
         poller.triggerNow();
       } else {
         poller.setIntervalMs(heartbeatPollMs);
+        // Keep presence "unknown" until the server's recovery room:presence snapshot arrives
+        // so connected peers never flash "offline" during bridge recovery.
         emitUiState({
           connectionState: "live",
-          presenceAvailable: true,
         });
         poller.triggerNow();
       }

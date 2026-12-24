@@ -269,6 +269,12 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
       io.emit("room:bridge_status", { healthy });
       if (healthy) {
         for (const roomCode of connectedRooms) {
+          const snapshot = presence.getSnapshot(roomCode);
+          io.to(socketRoomKey(roomCode)).emit("room:presence", {
+            roomCode,
+            presenceSeq: snapshot.presenceSeq,
+            members: snapshot.members,
+          });
           io.to(socketRoomKey(roomCode)).emit("room:resync", { roomCode });
         }
       }
