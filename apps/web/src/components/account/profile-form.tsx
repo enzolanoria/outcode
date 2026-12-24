@@ -227,7 +227,7 @@ export function ProfileForm({ profile }: { profile?: ProfileView }) {
           <p className="form-hint">Uploading your avatar and saving your profile…</p>
         </div>
       )}
-      <Button type="submit" disabled={pending || Boolean(fileError && avatar === "custom")}>
+      <Button type="submit" loading={pending} disabled={Boolean(fileError && avatar === "custom")}>
         {pending ? "Saving…" : profile ? "Save changes" : "Enter dashboard"}
         {!pending && <ArrowRight />}
       </Button>

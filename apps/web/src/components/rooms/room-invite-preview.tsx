@@ -151,7 +151,7 @@ export function RoomInvitePreviewCard({
       )}
 
       <div className="room-action-row">
-        <Button onClick={handleJoin} disabled={joining || joinBlocked}>
+        <Button onClick={handleJoin} loading={joining} disabled={joinBlocked}>
           <DoorOpen size={18} aria-hidden="true" />
           {joining ? "Joining room..." : "Join room"}
         </Button>

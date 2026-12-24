@@ -227,7 +227,7 @@ export function FirstCommit({ initialResult }: { initialResult: FirstCommitResul
               </p>
             )}
             <div className="assessment-actions">
-              <Button onClick={begin} disabled={pending}>
+              <Button onClick={begin} loading={pending}>
                 {pending ? "Loading…" : "Begin assessment"} <ArrowRight aria-hidden="true" />
               </Button>
               <ButtonLink href="/dashboard" variant="secondary">
@@ -292,7 +292,11 @@ export function FirstCommit({ initialResult }: { initialResult: FirstCommitResul
                       </p>
                     )}
                     <div className="assessment-actions" aria-busy={pending}>
-                      <Button onClick={submit} disabled={pending || answered !== questions.length}>
+                      <Button
+                        onClick={submit}
+                        loading={pending}
+                        disabled={answered !== questions.length}
+                      >
                         {pending ? "Submitting…" : "Submit assessment"}{" "}
                         <ArrowRight aria-hidden="true" />
                       </Button>

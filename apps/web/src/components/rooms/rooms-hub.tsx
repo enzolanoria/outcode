@@ -240,7 +240,7 @@ export function RoomsHub({
             <ButtonLink href={`/rooms/${activeRoom.code}`}>
               Return to room <ArrowUpRight size={18} aria-hidden="true" />
             </ButtonLink>
-            <Button variant="secondary" onClick={handleLeaveActiveRoom} disabled={leaving}>
+            <Button variant="secondary" onClick={handleLeaveActiveRoom} loading={leaving}>
               <LogOut size={17} aria-hidden="true" />
               {leaving ? "Leaving..." : "Leave room"}
             </Button>
@@ -358,7 +358,7 @@ export function RoomsHub({
               </p>
             )}
 
-            <Button type="submit" disabled={creating || Boolean(activeRoom)}>
+            <Button type="submit" loading={creating} disabled={Boolean(activeRoom)}>
               <Plus size={18} aria-hidden="true" />
               {creating ? "Creating room..." : "Create room"}
             </Button>
@@ -416,7 +416,7 @@ export function RoomsHub({
               </p>
             )}
 
-            <Button type="submit" variant="secondary" disabled={lookingUp}>
+            <Button type="submit" variant="secondary" loading={lookingUp}>
               <Search size={18} aria-hidden="true" />
               {lookingUp ? "Looking up room..." : "Look up room"}
             </Button>

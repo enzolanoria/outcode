@@ -32,7 +32,7 @@ export function SignOutButton({ className }: { className?: string }) {
 
   return (
     <div className={`sign-out ${className ?? ""}`}>
-      <Button variant="quiet" disabled={pending} onClick={requestSignOut}>
+      <Button variant="quiet" loading={pending} onClick={requestSignOut}>
         {pending ? "Signing out…" : "Sign Out"}
       </Button>
       {error && (
