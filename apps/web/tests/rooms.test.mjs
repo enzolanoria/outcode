@@ -176,7 +176,8 @@ test("strict Zod schemas accept valid inputs and reject forged or out-of-range f
   assert.deepEqual(created, { name: "Friday Night", mode: "rush", maxPlayers: 4 });
 
   const defaulted = createRoomSchema.parse({});
-  assert.deepEqual(defaulted, { name: undefined, mode: "rush", maxPlayers: 4 });
+  assert.deepEqual(defaulted, { mode: "rush", maxPlayers: 4 });
+  assert.equal(createRoomSchema.parse({ name: "   " }).name, undefined);
 
   assert.deepEqual(joinRoomSchema.parse({ code: "k7m-9p2" }), { code: "K7M9P2" });
   assert.deepEqual(toggleReadySchema.parse({ code: "k7m9p2", isReady: true }), {

@@ -100,7 +100,10 @@ test(
       );
 
       prisma = new PrismaClient({
-        adapter: new PrismaPg({ connectionString: databaseUrl }, { schema }),
+        adapter: new PrismaPg(
+          { connectionString: databaseUrl, options: `-c search_path=${schema}` },
+          { schema },
+        ),
       });
 
       // Verify existing Phase 01-03 data survived migration intact.
