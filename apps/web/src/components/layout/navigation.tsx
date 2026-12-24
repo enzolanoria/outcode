@@ -41,6 +41,7 @@ export function Navbar({
     accountArea && signedIn
       ? [
           { href: "#top", label: "Home" },
+          { href: "rooms", label: "Rooms" },
           { href: "dashboard#game-modes", label: "Game Modes" },
           { href: "profile", label: "Profile" },
         ]

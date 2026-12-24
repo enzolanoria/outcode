@@ -1,15 +1,30 @@
 import type { Metadata } from "next";
-import { ArrowUpRight, BarChart3, GitCommitHorizontal, History, Pencil } from "lucide-react";
+import {
+  ArrowUpRight,
+  BarChart3,
+  Clock,
+  DoorOpen,
+  GitCommitHorizontal,
+  History,
+  Pencil,
+  Plus,
+  Users,
+} from "lucide-react";
 import { ProfileAvatar } from "@/components/account/profile-avatar";
+import { getRoomModeMeta, ROOM_STATUS_LABELS } from "@/components/rooms/room-helpers";
 import { ButtonLink, Container, Eyebrow } from "@/components/ui/primitives";
 import { modes } from "@/config/content";
 import { skills, languages } from "@/config/profile";
+import { getPrisma } from "@/lib/db";
+import { getActiveRoomForUser } from "@/lib/rooms/service";
 import { requireProfile } from "@/lib/session";
 
 export const metadata: Metadata = { title: "Dashboard | outcode" };
 
 export default async function DashboardPage() {
   const profile = await requireProfile();
+  const activeRoom = await getActiveRoomForUser(getPrisma(), profile.userId);
+  const activeMode = activeRoom ? getRoomModeMeta(activeRoom.mode) : null;
   const completed = profile.skillClassification !== "unranked";
 
   return (
@@ -76,6 +91,65 @@ export default async function DashboardPage() {
             </ButtonLink>
           </section>
         </div>
+
+        <section
+          className="dashboard-section dashboard-panel dashboard-rooms-panel"
+          aria-labelledby="rooms-heading"
+        >
+          <div className="dashboard-card-top">
+            <span className="dashboard-icon">
+              <Users aria-hidden="true" size={24} />
+            </span>
+            <span className="dashboard-status">
+              {activeRoom ? `Active room · ${activeRoom.formattedCode}` : "Private lobbies"}
+            </span>
+          </div>
+
+          {activeRoom && activeMode ? (
+            <>
+              <div className="dashboard-rooms-body">
+                <div>
+                  <h2 id="rooms-heading">Active room: {activeRoom.name}</h2>
+                  <p>
+                    You are currently in <strong>{activeRoom.formattedCode}</strong> (
+                    {activeMode.name}, {activeMode.format}). Return to your lobby or manage your
+                    room from the Rooms hub.
+                  </p>
+                </div>
+                <span className="room-status-pill" data-status={activeRoom.status}>
+                  <Clock size={14} aria-hidden="true" />
+                  {ROOM_STATUS_LABELS[activeRoom.status]}
+                </span>
+              </div>
+              <div className="room-action-row">
+                <ButtonLink href={`/rooms/${activeRoom.code}`}>
+                  Return to room <ArrowUpRight aria-hidden="true" />
+                </ButtonLink>
+                <ButtonLink href="/rooms" variant="secondary">
+                  Rooms hub
+                </ButtonLink>
+              </div>
+            </>
+          ) : (
+            <>
+              <div>
+                <h2 id="rooms-heading">Multiplayer rooms</h2>
+                <p>
+                  Create a private room with a six-character invite code or join a friend&apos;s
+                  lobby from the Rooms hub.
+                </p>
+              </div>
+              <div className="room-action-row">
+                <ButtonLink href="/rooms#create-room">
+                  <Plus aria-hidden="true" /> Create a room
+                </ButtonLink>
+                <ButtonLink href="/rooms#join-room" variant="secondary">
+                  <DoorOpen aria-hidden="true" /> Join a room
+                </ButtonLink>
+              </div>
+            </>
+          )}
+        </section>
 
         <section className="dashboard-section" id="game-modes" aria-labelledby="modes-heading">
           <div className="dashboard-section-heading">

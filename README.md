@@ -34,6 +34,10 @@ Complete and submit all 10 answers once. The server checks the authorized attemp
 
 For existing local databases, start PostgreSQL and run `pnpm db:migrate` then `pnpm db:generate`. The additive migration preserves accounts and profile data. See [First Commit testing](docs/first-commit.md#development-checks) for verification.
 
+## Phase 04A & 04B — Private multiplayer rooms
+
+Signed-in players with completed profiles can access the centralized `/rooms` hub from `/dashboard` or the account navigation to create private lobbies (optional room name, game mode, and 2–8 player capacity) or look up six-character invite codes (`XXX-XXX`) to preview room metadata before explicitly joining. Visiting `/rooms/[code]` shows the lobby roster, copyable room code and invite link, and leave control for members, or a safe join confirmation card without exposing player rosters for non-members. Interactive readiness, host controls, live lobby sync, and match staging are planned for subsequent Phase 04 subphases.
+
 ## Local development
 
 Use Node.js 22.13+ within the 22.x release line or Node.js 24+, pnpm 11.25.0 and Docker with Compose. From this directory, install the dependencies and copy the environment template.

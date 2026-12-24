@@ -75,4 +75,10 @@ export function createRateLimiter(
   };
 }
 
-export const roomRateLimiter = createRateLimiter();
+const globalForRoomRateLimit = globalThis as typeof globalThis & {
+  roomRateLimiter?: ReturnType<typeof createRateLimiter>;
+};
+
+export const roomRateLimiter =
+  globalForRoomRateLimit.roomRateLimiter ??
+  (globalForRoomRateLimit.roomRateLimiter = createRateLimiter());

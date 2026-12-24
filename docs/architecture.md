@@ -26,16 +26,17 @@ The App Router root layout imports local fonts, CSS and metadata. The home page 
 
 ### Route access
 
-| Route                    | Signed out           | Signed in                                                        |
-| ------------------------ | -------------------- | ---------------------------------------------------------------- |
-| `/`                      | Landing page         | Landing page with dashboard links                                |
-| `/login`, `/register`    | Authentication forms | Redirect to `/dashboard`                                         |
-| `/onboarding`            | Redirect to `/login` | Onboarding if no profile, otherwise `/dashboard`                 |
-| `/dashboard`, `/profile` | Redirect to `/login` | Dashboard or editor if a profile exists, otherwise `/onboarding` |
+| Route                     | Signed out           | Signed in                                                                        |
+| ------------------------- | -------------------- | -------------------------------------------------------------------------------- |
+| `/`                       | Landing page         | Landing page with dashboard links                                                |
+| `/login`, `/register`     | Authentication forms | Redirect to `/dashboard`                                                         |
+| `/onboarding`             | Redirect to `/login` | Onboarding if no profile, otherwise `/dashboard`                                 |
+| `/dashboard`, `/profile`  | Redirect to `/login` | Dashboard or editor if a profile exists, otherwise `/onboarding`                 |
+| `/rooms`, `/rooms/[code]` | Redirect to `/login` | Rooms hub, lobby, or invite preview if a profile exists, otherwise `/onboarding` |
 
-The `/first-commit` route has the same access requirements as the dashboard. Profile editing uses `/profile`. Separate settings pages are deferred. `/settings/profile` and `/settings/account` return 404.
+The `/first-commit`, `/rooms`, and `/rooms/[code]` routes have the same access requirements as the dashboard. Profile editing uses `/profile`. Separate settings pages are deferred. `/settings/profile` and `/settings/account` return 404.
 
-The allowed Better Auth endpoints are `POST /api/auth/sign-up/email`, `POST /api/auth/sign-in/email`, `GET /api/auth/get-session` and `POST /api/auth/sign-out`. Anonymous session retrieval returns `null`, and signing out without a session is an idempotent operation. Other auth endpoints return 404. `GET /api/avatar/[filename]` requires a valid session and serves only the owner's current custom avatar. The `saveProfile` Server Action verifies the session independently of the page route and derives the profile owner from that session.
+The allowed Better Auth endpoints are `POST /api/auth/sign-up/email`, `POST /api/auth/sign-in/email`, `GET /api/auth/get-session` and `POST /api/auth/sign-out`. Anonymous session retrieval returns `null`, and signing out without a session is an idempotent operation. Other auth endpoints return 404. `GET /api/avatar/[filename]` requires a valid session and serves only the owner's current custom avatar. `GET /api/rooms/[code]` requires a valid session and completed profile, applies `Cache-Control: private, no-store`, throttles non-member probes, and returns full snapshots only to active room members. The `saveProfile` and room Server Actions verify the session independently of page routes and derive the acting player from that session.
 
 ## Phase 03A dashboard
 
@@ -51,7 +52,15 @@ The authenticated /first-commit route and its begin and submit server actions re
 
 Waiting rooms expire after two hours of inactivity and Phase 04 staged (`in_progress`) rooms expire after one hour so abandoned sessions never trap players. Before creating or joining a room, `lib/rooms/service.ts` transactionally expires any elapsed room owned or occupied by the player, closing the room and releasing all active memberships (`status = 'left'`, `isReady = false`). All room mutations run inside `ReadCommitted` PostgreSQL transactions with a strict lock hierarchy — acting `"user"` row first (for create/join), then involved `"room"` rows sorted by `id ASC` using `FOR NO KEY UPDATE` — to serialize capacity checks, readiness transitions, host transfers, leaves, and expiry cleanup without deadlocks.
 
-Complete authorized room snapshots are assembled directly from current `PlayerProfile` rows on each read without exposing raw `avatarFile` names; closed-room summaries are returned only to prior room members, while non-members receive `not_member`. Deleting a host account cascades the hosted `Room` and its `RoomMember` rows so remaining players are released immediately rather than trapped in an orphaned lobby. `lib/rooms/rate-limit.ts` provides a lightweight in-memory fixed-window limiter for upcoming Phase 04B–04D room creation, join, and invite lookup endpoints; its state is process-local and resets on server restart.
+Complete authorized room snapshots are assembled directly from current `PlayerProfile` rows on each read without exposing raw `avatarFile` names; closed-room summaries are returned only to prior room members, while non-members receive `not_member`. Deleting a host account cascades the hosted `Room` and its `RoomMember` rows so remaining players are released immediately rather than trapped in an orphaned lobby. `lib/rooms/rate-limit.ts` provides a lightweight in-memory fixed-window limiter for room creation, join, and invite lookup endpoints; its state is process-local and resets on server restart.
+
+## Phase 04B room entry, actions and lobby foundation
+
+- `/dashboard` checks `getActiveRoomForUser` and surfaces either an active room summary with a direct return link or entry links to `/rooms`. The landing page's room dialogs remain explicitly labeled previews for signed-out visitors.
+- `/rooms` is the centralized multiplayer hub for creating a private room (optional name, mode selection, 2–8 player capacity) and looking up an invite code (`XXX-XXX` auto-formatting) to review safe metadata before explicitly confirming a join.
+- `/rooms/[code]` serves active members a reusable lobby foundation (header badges, copyable room code and invite link, player roster, room details, and Leave room action) and serves authenticated non-members a safe invite preview with explicit POST join confirmation. Direct invite URL lookups consume the shared per-user `lookup` rate-limit bucket, and GET requests never join a room automatically.
+- `app/(account)/rooms/actions.ts` exposes `createRoomAction`, `lookupRoomAction`, `joinRoomAction`, and `leaveRoomAction`, each guarded by `requireProfile()` and per-user rate limits where applicable.
+- `GET /api/rooms/[code]` and `/rooms` pages set `Cache-Control: private, no-store` and `X-Content-Type-Options: nosniff`. Co-member custom avatars fall back to initials until room-scoped avatar delivery and interactive lobby management arrive in Phase 04C.
 
 ## Theme preference
 

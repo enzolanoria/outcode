@@ -6,6 +6,7 @@
 @import "./dialog.css";
 @import "./account.css";
 @import "./first-commit.css";
+@import "./rooms.css";
 
 @theme static {
   --color-base: #210f18;
