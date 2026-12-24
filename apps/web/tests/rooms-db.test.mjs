@@ -275,7 +275,7 @@ test(
         { status: "capacity_too_small", activeCount: 3 },
       );
 
-      // Kick rejectedUser -> cannot rejoin same room, snapshot returns kicked, can join elsewhere.
+      // Kick rejectedUser -> cannot rejoin or mutate room, gets kicked status, can join elsewhere.
       const kickedRes = await kickMember(
         prisma,
         "alice",
@@ -286,13 +286,15 @@ test(
       assert.deepEqual(await getRoomSnapshot(prisma, rejectedUser, "K7M9P2", { now }), {
         status: "kicked",
       });
+      assert.deepEqual(
+        await toggleReady(prisma, rejectedUser, { code: "K7M9P2", isReady: true }, { now }),
+        { status: "kicked" },
+      );
       assert.deepEqual(await joinRoom(prisma, rejectedUser, { code: "K7M9P2" }, { now }), {
         status: "kicked",
       });
-      assert.equal(
-        (await joinRoom(prisma, rejectedUser, { code: "Q8W3R5" }, { now })).status,
-        "joined",
-      );
+      const joinedDaveRoom = await joinRoom(prisma, rejectedUser, { code: "Q8W3R5" }, { now });
+      assert.equal(joinedDaveRoom.status, "joined");
 
       // Profile edits reflect immediately in complete snapshots without exposing avatarFile.
       await prisma.playerProfile.update({
@@ -321,10 +323,13 @@ test(
       assert.equal(transferred.snapshot.hostUserId, joinedUser);
 
       // Stage match: alice readies up, new host starts room.
-      assert.equal(
-        (await toggleReady(prisma, "alice", { code: "K7M9P2", isReady: true }, { now })).status,
-        "updated",
+      const aliceReady = await toggleReady(
+        prisma,
+        "alice",
+        { code: "K7M9P2", isReady: true },
+        { now },
       );
+      assert.equal(aliceReady.status, "updated");
       const started = await startRoom(prisma, joinedUser, { code: "K7M9P2" }, { now });
       assert.equal(started.status, "started");
       assert.equal(started.snapshot.status, "in_progress");
@@ -337,14 +342,15 @@ test(
       assert.equal(returned.snapshot.startedAt, null);
       assert.equal(returned.snapshot.canStart, false);
 
-      assert.equal(
-        (await toggleReady(prisma, "alice", { code: "K7M9P2", isReady: true }, { now })).status,
-        "updated",
+      const aliceReadyAgain = await toggleReady(
+        prisma,
+        "alice",
+        { code: "K7M9P2", isReady: true },
+        { now },
       );
-      assert.equal(
-        (await startRoom(prisma, joinedUser, { code: "K7M9P2" }, { now })).status,
-        "started",
-      );
+      assert.equal(aliceReadyAgain.status, "updated");
+      const restaged = await startRoom(prisma, joinedUser, { code: "K7M9P2" }, { now });
+      assert.equal(restaged.status, "started");
 
       // Advance clock past STAGED_ROOM_TTL_MS: alice must NOT be trapped by partial unique index.
       clock = new Date(clock.getTime() + STAGED_ROOM_TTL_MS + 1000);
@@ -363,6 +369,22 @@ test(
       const oldMembers = await prisma.roomMember.findMany({ where: { roomId: oldRoom.id } });
       assert.ok(oldMembers.every((m) => m.status !== "active" && m.isReady === false));
       assert.equal(await getActiveRoomForUser(prisma, joinedUser, { now }), null);
+
+      // Closed-room feedback: former member sees closed details; non-member sees not_member.
+      const closedForMember = await getRoomSnapshot(prisma, joinedUser, "K7M9P2", { now });
+      assert.equal(closedForMember.status, "closed");
+      assert.equal(closedForMember.room.code, "K7M9P2");
+      assert.deepEqual(await getRoomSnapshot(prisma, "dave", "K7M9P2", { now }), {
+        status: "not_member",
+      });
+      assert.deepEqual(
+        await toggleReady(prisma, "dave", { code: "K7M9P2", isReady: true }, { now }),
+        { status: "not_member" },
+      );
+      assert.deepEqual(
+        await toggleReady(prisma, joinedUser, { code: "K7M9P2", isReady: true }, { now }),
+        { status: "closed" },
+      );
 
       // Verify waiting room expiry cleanup on joinRoom as well.
       const waitingClock = new Date(clock.getTime() + WAITING_ROOM_TTL_MS + 1000);
@@ -434,26 +456,27 @@ test(
       const racedCode = raceA.status === "created" ? raceA.snapshot.code : raceB.snapshot.code;
 
       // Leaving a staged room when remaining players fall below minPlayers unlocks back to waiting.
-      assert.equal(
-        (await joinRoom(prisma, joinedUser, { code: racedCode }, { now: () => waitingClock }))
-          .status,
-        "joined",
+      const joinedRaced = await joinRoom(
+        prisma,
+        joinedUser,
+        { code: racedCode },
+        { now: () => waitingClock },
       );
-      assert.equal(
-        (
-          await toggleReady(
-            prisma,
-            joinedUser,
-            { code: racedCode, isReady: true },
-            { now: () => waitingClock },
-          )
-        ).status,
-        "updated",
+      assert.equal(joinedRaced.status, "joined");
+      const readiedRaced = await toggleReady(
+        prisma,
+        joinedUser,
+        { code: racedCode, isReady: true },
+        { now: () => waitingClock },
       );
-      assert.equal(
-        (await startRoom(prisma, "alice", { code: racedCode }, { now: () => waitingClock })).status,
-        "started",
+      assert.equal(readiedRaced.status, "updated");
+      const startedRaced = await startRoom(
+        prisma,
+        "alice",
+        { code: racedCode },
+        { now: () => waitingClock },
       );
+      assert.equal(startedRaced.status, "started");
       assert.deepEqual(
         await leaveRoom(prisma, "alice", { code: racedCode }, { now: () => waitingClock }),
         { status: "left", roomClosed: false, promotedHostUserId: joinedUser },
@@ -462,6 +485,28 @@ test(
       assert.equal(unlocked.status, "waiting");
       assert.equal(unlocked.startedAt, null);
       assert.equal(unlocked.hostUserId, joinedUser);
+
+      // Host deletion cascades room and memberships cleanly without trapping remaining players.
+      const rejoinedForDelete = await joinRoom(
+        prisma,
+        "alice",
+        { code: racedCode },
+        { now: () => waitingClock },
+      );
+      assert.equal(rejoinedForDelete.status, "joined");
+      await prisma.user.delete({ where: { id: joinedUser } });
+      assert.equal(await getActiveRoomForUser(prisma, "alice", { now: () => waitingClock }), null);
+      assert.deepEqual(
+        await getRoomSnapshot(prisma, "alice", racedCode, { now: () => waitingClock }),
+        { status: "not_found" },
+      );
+      const afterHostDelete = await createRoom(
+        prisma,
+        "alice",
+        { mode: "rush", maxPlayers: 2 },
+        { now: () => waitingClock },
+      );
+      assert.equal(afterHostDelete.status, "created");
     } finally {
       try {
         if (prisma) await prisma.$disconnect();

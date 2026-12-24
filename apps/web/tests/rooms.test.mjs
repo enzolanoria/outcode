@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
+import { URL } from "node:url";
 
 registerHooks({
   resolve(specifier, context, nextResolve) {

@@ -27,14 +27,8 @@ import {
 } from "./validation";
 
 type TxClient = Parameters<Parameters<PrismaClient["$transaction"]>[0]>[0];
-
-type ServiceOptions = {
-  now?: () => Date;
-};
-
-type CreateRoomOptions = ServiceOptions & {
-  generateCode?: () => string;
-};
+type ServiceOptions = { now?: () => Date };
+type CreateRoomOptions = ServiceOptions & { generateCode?: () => string };
 
 const MAX_CODE_ATTEMPTS = 5;
 
@@ -47,6 +41,10 @@ function isUniqueConstraintError(error: unknown): boolean {
     "code" in error &&
     (error as { code?: unknown }).code === "P2002"
   );
+}
+
+function resolveNow(options?: ServiceOptions): Date {
+  return (options?.now ?? (() => new Date()))();
 }
 
 function nextWaitingExpiry(now: Date): Date {
@@ -106,6 +104,20 @@ async function expireRoomById(
     },
     { isolationLevel: "ReadCommitted" },
   );
+}
+
+async function loadRoomWithExpiry(
+  prisma: PrismaClient,
+  rawCode: string,
+  now: Date,
+): Promise<Room | null> {
+  const code = normalizeRoomCode(rawCode);
+  if (!isValidRoomCode(code)) return null;
+
+  const room = await prisma.room.findUnique({ where: { code } });
+  if (!room) return null;
+  if (!isRoomExpired(room, now)) return room;
+  return expireRoomById(prisma, room.id, now);
 }
 
 async function buildSnapshot(
@@ -175,6 +187,47 @@ async function buildSnapshot(
   };
 }
 
+async function withMemberRoom<T>(
+  prisma: PrismaClient,
+  code: string,
+  userId: string,
+  now: Date,
+  rules: { hostOnly?: boolean; requireStatus?: "waiting" | "in_progress" },
+  handler: (tx: TxClient, room: Room) => Promise<T>,
+) {
+  const lookup = await prisma.room.findUnique({ where: { code }, select: { id: true } });
+  if (!lookup) return { status: "not_found" as const };
+
+  return prisma.$transaction(
+    async (tx) => {
+      await lockRoomRows(tx, [lookup.id]);
+      const raw = await tx.room.findUnique({ where: { id: lookup.id } });
+      if (!raw) return { status: "not_found" as const };
+
+      const room = await expireRoomIfNeeded(tx, raw, now);
+      const membership = await tx.roomMember.findUnique({
+        where: { roomId_userId: { roomId: room.id, userId } },
+        select: { status: true },
+      });
+
+      if (membership?.status === "kicked") return { status: "kicked" as const };
+      if (!membership) return { status: "not_member" as const };
+      if (room.status === "closed") return { status: "closed" as const };
+      if (membership.status !== "active") return { status: "not_member" as const };
+      if (rules.hostOnly && room.hostUserId !== userId) return { status: "forbidden" as const };
+      if (rules.requireStatus === "waiting" && room.status !== "waiting") {
+        return { status: "not_waiting" as const };
+      }
+      if (rules.requireStatus === "in_progress" && room.status !== "in_progress") {
+        return { status: "not_in_progress" as const };
+      }
+
+      return handler(tx, room);
+    },
+    { isolationLevel: "ReadCommitted" },
+  );
+}
+
 export async function createRoom(
   prisma: PrismaClient,
   userId: string,
@@ -186,19 +239,16 @@ export async function createRoom(
     return { status: "invalid" as const, error: parsed.error.issues[0].message };
   }
 
-  const nowFn = options.now ?? (() => new Date());
   const codeFn = options.generateCode ?? generateRoomCode;
 
   for (let attempt = 0; attempt < MAX_CODE_ATTEMPTS; attempt++) {
     const candidateCode = normalizeRoomCode(codeFn());
-    if (!isValidRoomCode(candidateCode)) {
-      return { status: "code_unavailable" as const };
-    }
+    if (!isValidRoomCode(candidateCode)) return { status: "code_unavailable" as const };
 
     try {
       return await prisma.$transaction(
         async (tx) => {
-          const now = nowFn();
+          const now = resolveNow(options);
           await lockUserRow(tx, userId);
 
           const profile = await tx.playerProfile.findUnique({
@@ -250,17 +300,10 @@ export async function createRoom(
           }
 
           await tx.roomMember.create({
-            data: {
-              roomId: room.id,
-              userId,
-              status: "active",
-              isReady: false,
-              joinedAt: now,
-            },
+            data: { roomId: room.id, userId, status: "active", isReady: false, joinedAt: now },
           });
 
-          const snapshot = await buildSnapshot(tx, room, userId);
-          return { status: "created" as const, snapshot };
+          return { status: "created" as const, snapshot: await buildSnapshot(tx, room, userId) };
         },
         { isolationLevel: "ReadCommitted" },
       );
@@ -284,11 +327,9 @@ export async function joinRoom(
     return { status: "invalid" as const, error: parsed.error.issues[0].message };
   }
 
-  const nowFn = options.now ?? (() => new Date());
-
   return prisma.$transaction(
     async (tx) => {
-      const now = nowFn();
+      const now = resolveNow(options);
       await lockUserRow(tx, userId);
 
       const profile = await tx.playerProfile.findUnique({
@@ -297,16 +338,14 @@ export async function joinRoom(
       });
       if (!profile) return { status: "profile_required" as const };
 
-      const [existingMembership, targetLookup] = await Promise.all([
-        tx.roomMember.findFirst({
-          where: { userId, status: "active" },
-          select: { roomId: true },
-        }),
-        tx.room.findUnique({
-          where: { code: parsed.data.code },
-          select: { id: true },
-        }),
-      ]);
+      const existingMembership = await tx.roomMember.findFirst({
+        where: { userId, status: "active" },
+        select: { roomId: true },
+      });
+      const targetLookup = await tx.room.findUnique({
+        where: { code: parsed.data.code },
+        select: { id: true },
+      });
 
       const roomIdsToLock: string[] = [];
       if (existingMembership) roomIdsToLock.push(existingMembership.roomId);
@@ -321,24 +360,19 @@ export async function joinRoom(
       }
 
       if (!targetLookup) return { status: "not_found" as const };
-
       const targetRaw = await tx.room.findUnique({ where: { id: targetLookup.id } });
       if (!targetRaw) return { status: "not_found" as const };
 
       const targetRoom = await expireRoomIfNeeded(tx, targetRaw, now);
       if (targetRoom.status === "closed") return { status: "closed" as const };
 
-      const existingTargetMembership = await tx.roomMember.findUnique({
+      const targetMembership = await tx.roomMember.findUnique({
         where: { roomId_userId: { roomId: targetRoom.id, userId } },
       });
-
-      if (existingTargetMembership?.status === "active") {
-        const snapshot = await buildSnapshot(tx, targetRoom, userId);
-        return { status: "joined" as const, snapshot };
+      if (targetMembership?.status === "active") {
+        return { status: "joined" as const, snapshot: await buildSnapshot(tx, targetRoom, userId) };
       }
-      if (existingTargetMembership?.status === "kicked") {
-        return { status: "kicked" as const };
-      }
+      if (targetMembership?.status === "kicked") return { status: "kicked" as const };
 
       const remainingActive = await tx.roomMember.findFirst({
         where: { userId, status: "active" },
@@ -357,18 +391,8 @@ export async function joinRoom(
 
       await tx.roomMember.upsert({
         where: { roomId_userId: { roomId: targetRoom.id, userId } },
-        create: {
-          roomId: targetRoom.id,
-          userId,
-          status: "active",
-          isReady: false,
-          joinedAt: now,
-        },
-        update: {
-          status: "active",
-          isReady: false,
-          joinedAt: now,
-        },
+        create: { roomId: targetRoom.id, userId, status: "active", isReady: false, joinedAt: now },
+        update: { status: "active", isReady: false, joinedAt: now },
       });
 
       const updatedRoom = await tx.room.update({
@@ -376,43 +400,10 @@ export async function joinRoom(
         data: { expiresAt: nextWaitingExpiry(now) },
       });
 
-      const snapshot = await buildSnapshot(tx, updatedRoom, userId);
-      return { status: "joined" as const, snapshot };
+      return { status: "joined" as const, snapshot: await buildSnapshot(tx, updatedRoom, userId) };
     },
     { isolationLevel: "ReadCommitted" },
   );
-}
-
-async function withLockedRoom<T>(
-  prisma: PrismaClient,
-  code: string,
-  now: Date,
-  handler: (tx: TxClient, room: Room) => Promise<T>,
-): Promise<T | { status: "not_found" } | { status: "closed" }> {
-  const lookup = await prisma.room.findUnique({ where: { code }, select: { id: true } });
-  if (!lookup) return { status: "not_found" as const };
-
-  return prisma.$transaction(
-    async (tx) => {
-      await lockRoomRows(tx, [lookup.id]);
-      const raw = await tx.room.findUnique({ where: { id: lookup.id } });
-      if (!raw) return { status: "not_found" as const };
-
-      const room = await expireRoomIfNeeded(tx, raw, now);
-      if (room.status === "closed") return { status: "closed" as const };
-
-      return handler(tx, room);
-    },
-    { isolationLevel: "ReadCommitted" },
-  );
-}
-
-async function requireActiveMember(tx: TxClient, roomId: string, userId: string): Promise<boolean> {
-  const member = await tx.roomMember.findUnique({
-    where: { roomId_userId: { roomId, userId } },
-    select: { status: true },
-  });
-  return member?.status === "active";
 }
 
 export async function leaveRoom(
@@ -425,13 +416,9 @@ export async function leaveRoom(
   if (!parsed.success) {
     return { status: "invalid" as const, error: parsed.error.issues[0].message };
   }
-  const now = (options.now ?? (() => new Date()))();
+  const now = resolveNow(options);
 
-  return withLockedRoom(prisma, parsed.data.code, now, async (tx, room) => {
-    if (!(await requireActiveMember(tx, room.id, userId))) {
-      return { status: "not_member" as const };
-    }
-
+  return withMemberRoom(prisma, parsed.data.code, userId, now, {}, async (tx, room) => {
     await tx.roomMember.update({
       where: { roomId_userId: { roomId: room.id, userId } },
       data: { status: "left", isReady: false },
@@ -501,28 +488,30 @@ export async function toggleReady(
   if (!parsed.success) {
     return { status: "invalid" as const, error: parsed.error.issues[0].message };
   }
-  const now = (options.now ?? (() => new Date()))();
+  const now = resolveNow(options);
 
-  return withLockedRoom(prisma, parsed.data.code, now, async (tx, room) => {
-    if (!(await requireActiveMember(tx, room.id, userId))) {
-      return { status: "not_member" as const };
-    }
-    if (room.hostUserId === userId) return { status: "forbidden" as const };
-    if (room.status !== "waiting") return { status: "not_waiting" as const };
+  return withMemberRoom(
+    prisma,
+    parsed.data.code,
+    userId,
+    now,
+    { requireStatus: "waiting" },
+    async (tx, room) => {
+      if (room.hostUserId === userId) return { status: "forbidden" as const };
 
-    await tx.roomMember.update({
-      where: { roomId_userId: { roomId: room.id, userId } },
-      data: { isReady: parsed.data.isReady },
-    });
+      await tx.roomMember.update({
+        where: { roomId_userId: { roomId: room.id, userId } },
+        data: { isReady: parsed.data.isReady },
+      });
 
-    const updatedRoom = await tx.room.update({
-      where: { id: room.id },
-      data: { expiresAt: nextWaitingExpiry(now) },
-    });
+      const updatedRoom = await tx.room.update({
+        where: { id: room.id },
+        data: { expiresAt: nextWaitingExpiry(now) },
+      });
 
-    const snapshot = await buildSnapshot(tx, updatedRoom, userId);
-    return { status: "updated" as const, snapshot };
-  });
+      return { status: "updated" as const, snapshot: await buildSnapshot(tx, updatedRoom, userId) };
+    },
+  );
 }
 
 export async function updateRoomSettings(
@@ -535,42 +524,42 @@ export async function updateRoomSettings(
   if (!parsed.success) {
     return { status: "invalid" as const, error: parsed.error.issues[0].message };
   }
-  const now = (options.now ?? (() => new Date()))();
+  const now = resolveNow(options);
 
-  return withLockedRoom(prisma, parsed.data.code, now, async (tx, room) => {
-    if (!(await requireActiveMember(tx, room.id, userId))) {
-      return { status: "not_member" as const };
-    }
-    if (room.hostUserId !== userId) return { status: "forbidden" as const };
-    if (room.status !== "waiting") return { status: "not_waiting" as const };
-
-    const activeCount = await tx.roomMember.count({
-      where: { roomId: room.id, status: "active" },
-    });
-    if (parsed.data.maxPlayers < activeCount) {
-      return { status: "capacity_too_small" as const, activeCount };
-    }
-
-    if (parsed.data.mode !== room.mode) {
-      await tx.roomMember.updateMany({
+  return withMemberRoom(
+    prisma,
+    parsed.data.code,
+    userId,
+    now,
+    { hostOnly: true, requireStatus: "waiting" },
+    async (tx, room) => {
+      const activeCount = await tx.roomMember.count({
         where: { roomId: room.id, status: "active" },
-        data: { isReady: false },
       });
-    }
+      if (parsed.data.maxPlayers < activeCount) {
+        return { status: "capacity_too_small" as const, activeCount };
+      }
 
-    const updatedRoom = await tx.room.update({
-      where: { id: room.id },
-      data: {
-        name: parsed.data.name,
-        mode: parsed.data.mode,
-        maxPlayers: parsed.data.maxPlayers,
-        expiresAt: nextWaitingExpiry(now),
-      },
-    });
+      if (parsed.data.mode !== room.mode) {
+        await tx.roomMember.updateMany({
+          where: { roomId: room.id, status: "active" },
+          data: { isReady: false },
+        });
+      }
 
-    const snapshot = await buildSnapshot(tx, updatedRoom, userId);
-    return { status: "updated" as const, snapshot };
-  });
+      const updatedRoom = await tx.room.update({
+        where: { id: room.id },
+        data: {
+          name: parsed.data.name,
+          mode: parsed.data.mode,
+          maxPlayers: parsed.data.maxPlayers,
+          expiresAt: nextWaitingExpiry(now),
+        },
+      });
+
+      return { status: "updated" as const, snapshot: await buildSnapshot(tx, updatedRoom, userId) };
+    },
+  );
 }
 
 export async function kickMember(
@@ -586,34 +575,34 @@ export async function kickMember(
   if (parsed.data.targetUserId === userId) {
     return { status: "invalid" as const, error: "You cannot kick yourself from the room." };
   }
-  const now = (options.now ?? (() => new Date()))();
+  const now = resolveNow(options);
 
-  return withLockedRoom(prisma, parsed.data.code, now, async (tx, room) => {
-    if (!(await requireActiveMember(tx, room.id, userId))) {
-      return { status: "not_member" as const };
-    }
-    if (room.hostUserId !== userId) return { status: "forbidden" as const };
-    if (room.status !== "waiting") return { status: "not_waiting" as const };
+  return withMemberRoom(
+    prisma,
+    parsed.data.code,
+    userId,
+    now,
+    { hostOnly: true, requireStatus: "waiting" },
+    async (tx, room) => {
+      const target = await tx.roomMember.findUnique({
+        where: { roomId_userId: { roomId: room.id, userId: parsed.data.targetUserId } },
+        select: { status: true },
+      });
+      if (target?.status !== "active") return { status: "target_not_member" as const };
 
-    const target = await tx.roomMember.findUnique({
-      where: { roomId_userId: { roomId: room.id, userId: parsed.data.targetUserId } },
-      select: { status: true },
-    });
-    if (target?.status !== "active") return { status: "target_not_member" as const };
+      await tx.roomMember.update({
+        where: { roomId_userId: { roomId: room.id, userId: parsed.data.targetUserId } },
+        data: { status: "kicked", isReady: false },
+      });
 
-    await tx.roomMember.update({
-      where: { roomId_userId: { roomId: room.id, userId: parsed.data.targetUserId } },
-      data: { status: "kicked", isReady: false },
-    });
+      const updatedRoom = await tx.room.update({
+        where: { id: room.id },
+        data: { expiresAt: nextWaitingExpiry(now) },
+      });
 
-    const updatedRoom = await tx.room.update({
-      where: { id: room.id },
-      data: { expiresAt: nextWaitingExpiry(now) },
-    });
-
-    const snapshot = await buildSnapshot(tx, updatedRoom, userId);
-    return { status: "kicked" as const, snapshot };
-  });
+      return { status: "kicked" as const, snapshot: await buildSnapshot(tx, updatedRoom, userId) };
+    },
+  );
 }
 
 export async function transferHost(
@@ -629,41 +618,41 @@ export async function transferHost(
   if (parsed.data.targetUserId === userId) {
     return { status: "invalid" as const, error: "You are already the host of this room." };
   }
-  const now = (options.now ?? (() => new Date()))();
+  const now = resolveNow(options);
 
-  return withLockedRoom(prisma, parsed.data.code, now, async (tx, room) => {
-    if (!(await requireActiveMember(tx, room.id, userId))) {
-      return { status: "not_member" as const };
-    }
-    if (room.hostUserId !== userId) return { status: "forbidden" as const };
-    if (room.status !== "waiting") return { status: "not_waiting" as const };
+  return withMemberRoom(
+    prisma,
+    parsed.data.code,
+    userId,
+    now,
+    { hostOnly: true, requireStatus: "waiting" },
+    async (tx, room) => {
+      const target = await tx.roomMember.findUnique({
+        where: { roomId_userId: { roomId: room.id, userId: parsed.data.targetUserId } },
+        select: { status: true },
+      });
+      if (target?.status !== "active") return { status: "target_not_member" as const };
 
-    const target = await tx.roomMember.findUnique({
-      where: { roomId_userId: { roomId: room.id, userId: parsed.data.targetUserId } },
-      select: { status: true },
-    });
-    if (target?.status !== "active") return { status: "target_not_member" as const };
+      await tx.roomMember.updateMany({
+        where: {
+          roomId: room.id,
+          userId: { in: [userId, parsed.data.targetUserId] },
+          status: "active",
+        },
+        data: { isReady: false },
+      });
 
-    await tx.roomMember.updateMany({
-      where: {
-        roomId: room.id,
-        userId: { in: [userId, parsed.data.targetUserId] },
-        status: "active",
-      },
-      data: { isReady: false },
-    });
+      const updatedRoom = await tx.room.update({
+        where: { id: room.id },
+        data: { hostUserId: parsed.data.targetUserId, expiresAt: nextWaitingExpiry(now) },
+      });
 
-    const updatedRoom = await tx.room.update({
-      where: { id: room.id },
-      data: {
-        hostUserId: parsed.data.targetUserId,
-        expiresAt: nextWaitingExpiry(now),
-      },
-    });
-
-    const snapshot = await buildSnapshot(tx, updatedRoom, userId);
-    return { status: "transferred" as const, snapshot };
-  });
+      return {
+        status: "transferred" as const,
+        snapshot: await buildSnapshot(tx, updatedRoom, userId),
+      };
+    },
+  );
 }
 
 export async function startRoom(
@@ -676,42 +665,38 @@ export async function startRoom(
   if (!parsed.success) {
     return { status: "invalid" as const, error: parsed.error.issues[0].message };
   }
-  const now = (options.now ?? (() => new Date()))();
+  const now = resolveNow(options);
 
-  return withLockedRoom(prisma, parsed.data.code, now, async (tx, room) => {
-    if (!(await requireActiveMember(tx, room.id, userId))) {
-      return { status: "not_member" as const };
-    }
-    if (room.hostUserId !== userId) return { status: "forbidden" as const };
-    if (room.status !== "waiting") return { status: "not_waiting" as const };
-
-    const activeMembers = await tx.roomMember.findMany({
-      where: { roomId: room.id, status: "active" },
-      select: { userId: true, isReady: true },
-    });
-    const gate = evaluateRoomStart(
-      { status: room.status, mode: room.mode, hostUserId: room.hostUserId },
-      activeMembers,
-    );
-    if (!gate.canStart) {
-      if (gate.startBlocker === "not_enough_players") {
-        return { status: "not_enough_players" as const, minPlayers: gate.minPlayers };
+  return withMemberRoom(
+    prisma,
+    parsed.data.code,
+    userId,
+    now,
+    { hostOnly: true, requireStatus: "waiting" },
+    async (tx, room) => {
+      const activeMembers = await tx.roomMember.findMany({
+        where: { roomId: room.id, status: "active" },
+        select: { userId: true, isReady: true },
+      });
+      const gate = evaluateRoomStart(
+        { status: room.status, mode: room.mode, hostUserId: room.hostUserId },
+        activeMembers,
+      );
+      if (!gate.canStart) {
+        if (gate.startBlocker === "not_enough_players") {
+          return { status: "not_enough_players" as const, minPlayers: gate.minPlayers };
+        }
+        return { status: "players_not_ready" as const };
       }
-      return { status: "players_not_ready" as const };
-    }
 
-    const updatedRoom = await tx.room.update({
-      where: { id: room.id },
-      data: {
-        status: "in_progress",
-        startedAt: now,
-        expiresAt: nextStagedExpiry(now),
-      },
-    });
+      const updatedRoom = await tx.room.update({
+        where: { id: room.id },
+        data: { status: "in_progress", startedAt: now, expiresAt: nextStagedExpiry(now) },
+      });
 
-    const snapshot = await buildSnapshot(tx, updatedRoom, userId);
-    return { status: "started" as const, snapshot };
-  });
+      return { status: "started" as const, snapshot: await buildSnapshot(tx, updatedRoom, userId) };
+    },
+  );
 }
 
 export async function returnToLobby(
@@ -724,32 +709,31 @@ export async function returnToLobby(
   if (!parsed.success) {
     return { status: "invalid" as const, error: parsed.error.issues[0].message };
   }
-  const now = (options.now ?? (() => new Date()))();
+  const now = resolveNow(options);
 
-  return withLockedRoom(prisma, parsed.data.code, now, async (tx, room) => {
-    if (!(await requireActiveMember(tx, room.id, userId))) {
-      return { status: "not_member" as const };
-    }
-    if (room.hostUserId !== userId) return { status: "forbidden" as const };
-    if (room.status !== "in_progress") return { status: "not_in_progress" as const };
+  return withMemberRoom(
+    prisma,
+    parsed.data.code,
+    userId,
+    now,
+    { hostOnly: true, requireStatus: "in_progress" },
+    async (tx, room) => {
+      await tx.roomMember.updateMany({
+        where: { roomId: room.id, status: "active" },
+        data: { isReady: false },
+      });
 
-    await tx.roomMember.updateMany({
-      where: { roomId: room.id, status: "active" },
-      data: { isReady: false },
-    });
+      const updatedRoom = await tx.room.update({
+        where: { id: room.id },
+        data: { status: "waiting", startedAt: null, expiresAt: nextWaitingExpiry(now) },
+      });
 
-    const updatedRoom = await tx.room.update({
-      where: { id: room.id },
-      data: {
-        status: "waiting",
-        startedAt: null,
-        expiresAt: nextWaitingExpiry(now),
-      },
-    });
-
-    const snapshot = await buildSnapshot(tx, updatedRoom, userId);
-    return { status: "returned" as const, snapshot };
-  });
+      return {
+        status: "returned" as const,
+        snapshot: await buildSnapshot(tx, updatedRoom, userId),
+      };
+    },
+  );
 }
 
 export async function closeRoom(
@@ -762,17 +746,19 @@ export async function closeRoom(
   if (!parsed.success) {
     return { status: "invalid" as const, error: parsed.error.issues[0].message };
   }
-  const now = (options.now ?? (() => new Date()))();
+  const now = resolveNow(options);
 
-  return withLockedRoom(prisma, parsed.data.code, now, async (tx, room) => {
-    if (!(await requireActiveMember(tx, room.id, userId))) {
-      return { status: "not_member" as const };
-    }
-    if (room.hostUserId !== userId) return { status: "forbidden" as const };
-
-    await closeRoomAndReleaseMembers(tx, room.id, now);
-    return { status: "closed" as const };
-  });
+  return withMemberRoom(
+    prisma,
+    parsed.data.code,
+    userId,
+    now,
+    { hostOnly: true },
+    async (tx, room) => {
+      await closeRoomAndReleaseMembers(tx, room.id, now);
+      return { status: "closed" as const };
+    },
+  );
 }
 
 export async function getActiveRoomForUser(
@@ -786,7 +772,7 @@ export async function getActiveRoomForUser(
   mode: RoomMode;
   status: RoomStatus;
 } | null> {
-  const now = (options.now ?? (() => new Date()))();
+  const now = resolveNow(options);
   const membership = await prisma.roomMember.findFirst({
     where: { userId, status: "active" },
     include: { room: true },
@@ -814,17 +800,9 @@ export async function getRoomSnapshot(
   rawCode: string,
   options: ServiceOptions = {},
 ) {
-  const code = normalizeRoomCode(rawCode);
-  if (!isValidRoomCode(code)) return { status: "not_found" as const };
-  const now = (options.now ?? (() => new Date()))();
-
-  let room = await prisma.room.findUnique({ where: { code } });
+  const now = resolveNow(options);
+  const room = await loadRoomWithExpiry(prisma, rawCode, now);
   if (!room) return { status: "not_found" as const };
-
-  if (isRoomExpired(room, now)) {
-    room = await expireRoomById(prisma, room.id, now);
-    if (!room) return { status: "not_found" as const };
-  }
 
   const membership = await prisma.roomMember.findUnique({
     where: { roomId_userId: { roomId: room.id, userId } },
@@ -847,8 +825,7 @@ export async function getRoomSnapshot(
   }
   if (membership.status !== "active") return { status: "not_member" as const };
 
-  const snapshot = await buildSnapshot(prisma, room, userId);
-  return { status: "ok" as const, snapshot };
+  return { status: "ok" as const, snapshot: await buildSnapshot(prisma, room, userId) };
 }
 
 export async function getRoomJoinPreview(
@@ -857,17 +834,9 @@ export async function getRoomJoinPreview(
   rawCode: string,
   options: ServiceOptions = {},
 ) {
-  const code = normalizeRoomCode(rawCode);
-  if (!isValidRoomCode(code)) return { status: "not_found" as const };
-  const now = (options.now ?? (() => new Date()))();
-
-  let room = await prisma.room.findUnique({ where: { code } });
+  const now = resolveNow(options);
+  const room = await loadRoomWithExpiry(prisma, rawCode, now);
   if (!room) return { status: "not_found" as const };
-
-  if (isRoomExpired(room, now)) {
-    room = await expireRoomById(prisma, room.id, now);
-    if (!room) return { status: "not_found" as const };
-  }
 
   const membership = await prisma.roomMember.findUnique({
     where: { roomId_userId: { roomId: room.id, userId } },
