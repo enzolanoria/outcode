@@ -1,0 +1,205 @@
+.first-commit-page .dashboard-panel {
+  gap: 18px;
+}
+.first-commit-page h1 {
+  margin-bottom: 28px;
+}
+.assessment-intro {
+  max-width: 850px;
+}
+.assessment-meta,
+.assessment-actions,
+.assessment-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+}
+.assessment-meta {
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--color-label);
+}
+.assessment-competencies {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+}
+.assessment-competencies li,
+.assessment-review li {
+  padding: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+.assessment-progress {
+  margin-bottom: 24px;
+}
+.assessment-progress progress {
+  flex: 1;
+  min-width: 100px;
+}
+:is(.assessment-progress, .assessment-breakdown) progress {
+  height: 10px;
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--color-secondary);
+  accent-color: var(--color-accent);
+}
+:is(.assessment-progress, .assessment-breakdown) progress::-webkit-progress-bar {
+  background: var(--color-secondary);
+}
+:is(.assessment-progress, .assessment-breakdown) progress::-webkit-progress-value {
+  background: var(--color-accent);
+}
+:is(.assessment-progress, .assessment-breakdown) progress::-moz-progress-bar {
+  background: var(--color-accent);
+}
+@media (forced-colors: active) {
+  :is(.assessment-progress, .assessment-breakdown) progress {
+    appearance: auto;
+  }
+}
+.assessment-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(200px, 280px);
+  gap: 20px;
+  align-items: start;
+}
+.assessment-question {
+  min-width: 0;
+}
+.assessment-statement {
+  color: var(--color-ink);
+  font-size: 1.125rem;
+}
+.assessment-code {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-editor);
+  font-family: var(--font-mono);
+  overflow: hidden;
+}
+.assessment-code > span {
+  display: block;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-muted);
+  font-size: 0.75rem;
+}
+.assessment-code pre {
+  overflow: auto;
+  padding: 16px;
+  font: 400 0.875rem/1.7 var(--font-mono);
+}
+.assessment-choices,
+.assessment-review {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+.assessment-choices legend {
+  margin-bottom: 12px;
+  font-weight: 600;
+}
+.assessment-choice {
+  display: flex;
+  gap: 12px;
+  min-height: 52px;
+  align-items: center;
+  padding: 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.assessment-choice:has(input:checked) {
+  border-color: var(--color-accent);
+  background: var(--color-secondary);
+}
+.assessment-choice input {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--color-accent);
+}
+.assessment-letter {
+  color: var(--color-label);
+  font-family: var(--font-mono);
+}
+.assessment-index {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+.assessment-index button {
+  padding: 10px 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  min-height: 44px;
+}
+.assessment-index button[aria-current="step"] {
+  border: 2px solid var(--color-accent);
+  background: var(--color-secondary);
+}
+.assessment-review .btn {
+  margin-top: 12px;
+  width: fit-content;
+}
+@media (max-width: 760px) {
+  .assessment-layout {
+    grid-template-columns: 1fr;
+  }
+  .assessment-index {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+@media (max-width: 480px) {
+  .assessment-competencies {
+    grid-template-columns: 1fr;
+  }
+  .assessment-index {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.assessment-result-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 12px;
+  width: 100%;
+}
+.assessment-result-summary > div {
+  padding: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-secondary);
+}
+.assessment-result-summary dt {
+  color: var(--color-muted);
+}
+.assessment-result-summary dd {
+  margin-top: 8px;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: clamp(1.35rem, 4vw, 2.2rem);
+  overflow-wrap: anywhere;
+}
+.assessment-breakdown progress {
+  display: block;
+  width: 100%;
+  margin: 10px 0;
+}
+.assessment-index button:disabled {
+  opacity: 0.6;
+}

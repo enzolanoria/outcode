@@ -18,9 +18,23 @@ export function Container({ className = "", ...props }: ComponentProps<"div">) {
 export function Button({
   className = "",
   variant = "primary",
+  loading = false,
+  disabled,
   ...props
-}: ComponentProps<"button"> & { variant?: "primary" | "secondary" | "quiet" }) {
-  return <button type="button" className={"btn " + variant + " " + className} {...props} />;
+}: ComponentProps<"button"> & {
+  variant?: "primary" | "secondary" | "quiet";
+  loading?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      className={"btn " + variant + " " + className}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
+      data-loading={loading ? "true" : undefined}
+      {...props}
+    />
+  );
 }
 
 export function ButtonLink({
@@ -34,14 +48,19 @@ export function ButtonLink({
 export function IconButton({
   label,
   className = "",
+  loading = false,
+  disabled,
   ...props
-}: ComponentProps<"button"> & { label: string }) {
+}: ComponentProps<"button"> & { label: string; loading?: boolean }) {
   return (
     <button
       type="button"
       aria-label={label}
       title={label}
       className={"icon-btn " + className}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
+      data-loading={loading ? "true" : undefined}
       {...props}
     />
   );

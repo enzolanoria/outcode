@@ -1,23 +1,25 @@
 # outcode roadmap
 
-Phases 01 and 02 are implemented for local development. Phase 02 includes a minimal dashboard shell. The remaining phases are proposed work. The order describes dependencies and carries no release dates.
+Phases 01, 02, 03A, 03B, 03C and 04 (04A–04D) are implemented for local development. Phase 04 delivers private multiplayer rooms, invite codes, host controls, staged matches, room-scoped avatars, and automatic lobby snapshot synchronization. The remaining phases are proposed work. The order describes dependencies and carries no release dates.
 
-| Phase    | Scope                                |
-| -------- | ------------------------------------ |
-| Phase 01 | Foundation and landing page          |
-| Phase 02 | Authentication and player profiles   |
-| Phase 03 | Main dashboard                       |
-| Phase 04 | Multiplayer room system              |
-| Phase 05 | Real-time multiplayer infrastructure |
-| Phase 06 | Code editor and execution engine     |
-| Phase 07 | Code Rush                            |
-| Phase 08 | Bug Hunt and Code Relay              |
-| Phase 09 | Match results and replay             |
-| Phase 10 | Rankings and progression             |
-| Phase 11 | Friends and clubs                    |
-| Phase 12 | Additional game modes                |
-| Phase 13 | Testing and deployment               |
+| Phase     | Scope                                   |
+| --------- | --------------------------------------- |
+| Phase 01  | Foundation and landing page             |
+| Phase 02  | Authentication and player profiles      |
+| Phase 03A | Player dashboard                        |
+| Phase 03B | First Commit bank and interface         |
+| Phase 03C | First Commit scoring and classification |
+| Phase 04  | Multiplayer room system                 |
+| Phase 05  | Real-time multiplayer infrastructure    |
+| Phase 06  | Code editor and execution engine        |
+| Phase 07  | Code Rush                               |
+| Phase 08  | Bug Hunt and Code Relay                 |
+| Phase 09  | Match results and replay                |
+| Phase 10  | Rankings and progression                |
+| Phase 11  | Friends and clubs                       |
+| Phase 12  | Additional game modes                   |
+| Phase 13  | Testing and deployment                  |
 
 Blind Code, Output Oracle, Pixel Perfect and Boss Battle are planned for later phases. Match history, analytics and progression depend on verified match results. Verify each phase independently.
 
-First Commit is a planned optional programming placement assessment to assign provisional skill classifications. It is separate from competitive rank, rating and progression.
+First Commit has an optional, server-scored placement assessment that assigns a provisional classification. Competitive rank, rating and progression remain separate future features.

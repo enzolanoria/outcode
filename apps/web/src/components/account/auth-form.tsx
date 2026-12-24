@@ -228,7 +228,7 @@ export function AuthForm({ register = false }: { register?: boolean }) {
           {error}
         </p>
       )}
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" loading={pending}>
         {pending
           ? register
             ? "Checking password…"

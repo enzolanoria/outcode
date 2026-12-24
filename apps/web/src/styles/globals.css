@@ -5,6 +5,8 @@
 @import "./modes.css";
 @import "./dialog.css";
 @import "./account.css";
+@import "./first-commit.css";
+@import "./rooms.css";
 
 @theme static {
   --color-base: #210f18;
@@ -234,27 +236,38 @@ nav {
 .icon-btn {
   width: 44px;
 }
-.btn:hover,
-.icon-btn:hover {
+.btn:not(:disabled):hover,
+.icon-btn:not(:disabled):hover {
   transform: scale(1.025);
 }
-.primary:hover {
+.primary:not(:disabled):hover {
   background-color: var(--color-hover);
 }
-.secondary:hover,
-.icon-btn:hover {
+.secondary:not(:disabled):hover,
+.icon-btn:not(:disabled):hover {
   background-color: var(--color-secondary);
   border-color: var(--color-muted);
 }
-.quiet:hover,
+.quiet:not(:disabled):hover,
 nav a:hover,
 footer a:hover {
   color: var(--color-label);
 }
-.btn:active,
-.icon-btn:active,
+.btn:not(:disabled):active,
+.icon-btn:not(:disabled):active,
 .mode:active {
   transform: scale(0.97);
+}
+button:disabled,
+.btn:disabled,
+.icon-btn:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+  transform: none;
+}
+:is(button, .btn, .icon-btn):is([data-loading="true"], [aria-busy="true"]),
+:is(button, .btn, .icon-btn):is([data-loading="true"], [aria-busy="true"]):disabled {
+  cursor: wait;
 }
 :is(.hero-actions, .room-actions) {
   gap: 16px;

@@ -30,7 +30,22 @@ function ThemeToggle() {
   );
 }
 
-export function Navbar({ signedIn }: { signedIn: boolean }) {
+export function Navbar({
+  signedIn,
+  accountArea = false,
+}: {
+  signedIn: boolean;
+  accountArea?: boolean;
+}) {
+  const links =
+    accountArea && signedIn
+      ? [
+          { href: "#top", label: "Home" },
+          { href: "rooms", label: "Rooms" },
+          { href: "dashboard#game-modes", label: "Game Modes" },
+          { href: "profile", label: "Profile" },
+        ]
+      : navigation;
   const [expanded, setExpanded] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const header = useRef<HTMLElement>(null);
@@ -44,6 +59,7 @@ export function Navbar({ signedIn }: { signedIn: boolean }) {
     if (!expanded) return;
     const close = () => setExpanded(false);
     const outside = (e: Event) => {
+      if (document.querySelector("dialog[open]")) return;
       if (e.target instanceof Node && !header.current?.contains(e.target)) close();
     };
     const media = window.matchMedia("(min-width: 801px)");
@@ -70,7 +86,7 @@ export function Navbar({ signedIn }: { signedIn: boolean }) {
       <Container className="navbar">
         <Logo onClick={() => setExpanded(false)} />
         <nav aria-label="Main" className="desktop-links">
-          {navigation.map((n) => (
+          {links.map((n) => (
             <a key={n.href} href={`/${n.href}`}>
               {n.label}
             </a>
@@ -100,7 +116,7 @@ export function Navbar({ signedIn }: { signedIn: boolean }) {
           </IconButton>
         </div>
         <nav id="mobile-nav" aria-label="Mobile" hidden={!expanded}>
-          {navigation.map((n) => (
+          {links.map((n) => (
             <a key={n.href} href={`/${n.href}`} onClick={() => setExpanded(false)}>
               {n.label}
             </a>

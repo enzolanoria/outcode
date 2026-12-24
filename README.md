@@ -14,11 +14,29 @@ Room settings and code formatting run locally. The match preview uses fictional 
 
 Choose Create Account in the landing page header or hero to register with an email and password, then choose a unique username, display name, avatar, and preferred programming language to access a private dashboard. Profiles are editable and persisted in PostgreSQL. The auth session persists across reloads and ends when you sign out or it expires.
 
-Choose Cherry Bot, Pixel Fox, initials, or a custom JPEG, PNG or WebP image up to 5 MB. Custom images are previewed before saving and re-encoded as 256 × 256 WebP images with centered cropping and metadata removed. Animated images and images over 8,192 pixels per side or 32 megapixels are rejected. Skill classification starts at Unranked and is assigned by the server. Existing self-reported experience values migrate to Unranked. The optional First Commit placement assessment is planned for a future phase.
+Choose Cherry Bot, Pixel Fox, initials, or a custom JPEG, PNG or WebP image up to 5 MB. Custom images are previewed before saving and re-encoded as 256 × 256 WebP images with centered cropping and metadata removed. Animated images and images over 8,192 pixels per side or 32 megapixels are rejected. Skill classification starts at Unranked and is assigned by the server. Existing self-reported experience values migrate to Unranked. First Commit is an optional placement assessment that assigns a provisional skill classification.
 
 Authentication is restricted to loopback development until email verification and password recovery are implemented. Multiplayer and game execution remain previews.
 
 New passwords must be 15–128 characters, match their confirmation, avoid account information available during registration, and pass local guessability and breached-password checks. The strength meter uses zxcvbn-ts. Better Auth checks Have I Been Pwned using a five-character hash prefix, so registration requires an internet connection and fails safely if the service is unavailable. Successful registration directs players to sign in separately. Private loopback development shows an inline error for duplicate email addresses. Production builds retain Better Auth's enumeration-resistant signup responses. Existing passwords continue to work at login. Usernames are chosen later during onboarding; password changes and recovery are still unavailable.
+
+## Phase 03A — Player dashboard
+
+The private dashboard shows your saved avatar, display name, username, preferred language and skill classification, with access to profile editing, theme switching and sign-out. First Commit links to its assessment interface. The six game modes are labeled Coming Soon. Statistics and recent activity remain empty until gameplay and verified results are available.
+
+## Phase 03B — First Commit
+
+The optional assessment is available from the dashboard. Work through 10 questions sampled from a 20-question bank and review your answers. See [First Commit](docs/first-commit.md) for educational references, bank design, validation and limitations.
+
+## Phase 03C — First Commit scoring and database integration
+
+Complete and submit all 10 answers once. The server checks the authorized attempt, calculates weighted scores and saves the result together with your provisional classification. The dashboard shows the saved classification and links to your results. Start incomplete assessments again with the same question set; unfinished answers are held in the browser for the current visit. Competitive ranking remains a future feature.
+
+For existing local databases, start PostgreSQL and run `pnpm db:migrate` then `pnpm db:generate`. The additive migration preserves accounts and profile data. See [First Commit testing](docs/first-commit.md#development-checks) for verification.
+
+## Phase 04 — Private multiplayer rooms
+
+Signed-in players with completed profiles can access the centralized `/rooms` hub from `/dashboard` or the account navigation to create private lobbies (optional room name, game mode, and 2–8 player capacity) or look up six-character invite codes (`XXX-XXX`) to preview room metadata before explicitly joining. Visiting `/rooms/[code]` shows a safe join confirmation card without exposing player rosters for non-members, and an interactive lobby for members with copyable room codes/invite links, non-host readiness toggles, host-only room settings, confirmed kick/transfer-host/close-room controls, room-scoped custom avatars, match start eligibility, a **Match staged** view with host **Return to lobby** support, and automatic ~2.5-second lobby synchronization that pauses in inactive tabs and preserves unsaved host edits. Real-time WebSockets, live gameplay, and code execution remain planned for Phase 05+.
 
 ## Local development
 
@@ -79,6 +97,6 @@ Next.js App Router, React, strict TypeScript, Tailwind CSS, Motion for React, Lu
 
 ## Roadmap
 
-Planned features include the full dashboard, private rooms, real-time matches, code execution, rankings and clubs. Email verification, password recovery, OAuth and advanced account management are future authentication improvements.
+Planned features include private rooms, real-time matches, code execution, rankings and clubs. Email verification, password recovery, OAuth and advanced account management are future authentication improvements.
 
 See the [roadmap](docs/roadmap.md), [architecture](docs/architecture.md) and [design system](docs/design-system.md).

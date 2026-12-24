@@ -9,7 +9,7 @@ export default async function AccountLayout({ children }: { children: React.Reac
       <a className="skip" href="#main">
         Skip to content
       </a>
-      <Navbar signedIn={Boolean(session)} />
+      <Navbar signedIn={Boolean(session)} accountArea />
       {children}
     </>
   );
