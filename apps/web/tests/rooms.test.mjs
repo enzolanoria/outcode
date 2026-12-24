@@ -110,10 +110,9 @@ test("room expiry and start eligibility follow lifecycle and readiness rules", (
   );
 
   assert.deepEqual(
-    evaluateRoomStart(
-      { status: "waiting", mode: "rush", hostUserId: "host" },
-      [{ userId: "host", isReady: false }],
-    ),
+    evaluateRoomStart({ status: "waiting", mode: "rush", hostUserId: "host" }, [
+      { userId: "host", isReady: false },
+    ]),
     { canStart: false, startBlocker: "not_enough_players", minPlayers: 2 },
   );
 

@@ -70,11 +70,7 @@ async function lockRoomRows(tx: TxClient, roomIds: readonly string[]): Promise<v
   }
 }
 
-async function closeRoomAndReleaseMembers(
-  tx: TxClient,
-  roomId: string,
-  now: Date,
-): Promise<Room> {
+async function closeRoomAndReleaseMembers(tx: TxClient, roomId: string, now: Date): Promise<Room> {
   await tx.roomMember.updateMany({
     where: { roomId, status: "active" },
     data: { status: "left", isReady: false },
