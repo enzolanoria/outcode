@@ -56,6 +56,7 @@ export type RoomSnapshot = {
   status: RoomStatus;
   maxPlayers: number;
   minPlayers: number;
+  version: number;
   hostUserId: string;
   startedAt: string | null;
   closedAt: string | null;

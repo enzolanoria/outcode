@@ -36,7 +36,10 @@ test(
   async () => {
     const { PrismaClient } = await import("../src/generated/prisma/client.ts");
     const { STAGED_ROOM_TTL_MS, WAITING_ROOM_TTL_MS } = await import("../src/config/rooms.ts");
+    const { pgRoomNotificationSchema, REALTIME_PG_CHANNEL } =
+      await import("@outcode/realtime-contracts");
     const {
+      authorizeRealtimeConnection,
       closeRoom,
       createRoom,
       getActiveRoomForUser,
@@ -56,6 +59,13 @@ test(
     const schema = "rooms_test_" + randomUUID().replaceAll("-", "");
     const connection = new pg.Client({ connectionString: databaseUrl });
     await connection.connect();
+    const notifications = [];
+    connection.on("notification", (msg) => {
+      if (msg.channel === REALTIME_PG_CHANNEL && msg.payload) {
+        notifications.push(JSON.parse(msg.payload));
+      }
+    });
+    await connection.query(`LISTEN "${REALTIME_PG_CHANNEL}"`);
     let prisma;
     let created = false;
 
@@ -99,6 +109,15 @@ test(
           "utf8",
         ),
       );
+      await connection.query(
+        await readFile(
+          new URL(
+            "../prisma/migrations/20261224160000_room_version/migration.sql",
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      );
 
       prisma = new PrismaClient({
         adapter: new PrismaPg(
@@ -136,6 +155,14 @@ test(
             ("id","code","name","mode","status","maxPlayers","hostUserId","startedAt","expiresAt","updatedAt")
            VALUES
             ('bad3','K7M9P3','Bad','rush','waiting',4,'alice',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`,
+        ),
+      );
+      await assert.rejects(
+        connection.query(
+          `INSERT INTO "room"
+            ("id","code","name","mode","status","maxPlayers","version","hostUserId","expiresAt","updatedAt")
+           VALUES
+            ('bad4','K7M9P4','Bad','rush','waiting',4,0,'alice',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`,
         ),
       );
 
@@ -539,6 +566,122 @@ test(
         { now: () => waitingClock },
       );
       assert.equal(afterHostDelete.status, "created");
+      assert.equal(afterHostDelete.snapshot.version, 1);
+
+      // Phase 05A: verify monotonic version increments, no-op non-increments, transactional NOTIFY,
+      // rollback suppression, and authorizeRealtimeConnection.
+      const vCode = afterHostDelete.snapshot.code;
+
+      // No-op settings update must NOT bump version or emit notification.
+      const noOpSettings = await updateRoomSettings(
+        prisma,
+        "alice",
+        { code: vCode, name: afterHostDelete.snapshot.name, mode: "rush", maxPlayers: 2 },
+        { now: () => waitingClock },
+      );
+      assert.equal(noOpSettings.status, "updated");
+      assert.equal(noOpSettings.snapshot.version, 1);
+
+      // Actual settings change increments version to 2 and emits transactional pg_notify.
+      const realSettings = await updateRoomSettings(
+        prisma,
+        "alice",
+        { code: vCode, name: "Versioned Arena", mode: "hunt", maxPlayers: 3 },
+        { now: () => waitingClock },
+      );
+      assert.equal(realSettings.status, "updated");
+      assert.equal(realSettings.snapshot.version, 2);
+
+      // Join dave -> version 3; idempotent rejoin -> stays 3.
+      const daveJoined = await joinRoom(
+        prisma,
+        "dave",
+        { code: vCode },
+        { now: () => waitingClock },
+      );
+      assert.equal(daveJoined.status, "joined");
+      assert.equal(daveJoined.snapshot.version, 3);
+      const daveRejoined = await joinRoom(
+        prisma,
+        "dave",
+        { code: vCode },
+        { now: () => waitingClock },
+      );
+      assert.equal(daveRejoined.status, "joined");
+      assert.equal(daveRejoined.snapshot.version, 3);
+
+      // Ready toggle -> version 4; duplicate ready toggle -> stays 4.
+      const daveReady = await toggleReady(
+        prisma,
+        "dave",
+        { code: vCode, isReady: true },
+        { now: () => waitingClock },
+      );
+      assert.equal(daveReady.status, "updated");
+      assert.equal(daveReady.snapshot.version, 4);
+      const daveReadyAgain = await toggleReady(
+        prisma,
+        "dave",
+        { code: vCode, isReady: true },
+        { now: () => waitingClock },
+      );
+      assert.equal(daveReadyAgain.status, "updated");
+      assert.equal(daveReadyAgain.snapshot.version, 4);
+
+      // Force a round-trip query on the listener connection to flush pending notifications.
+      await connection.query("SELECT 1");
+      const vEvents = notifications.filter((n) => n.roomCode === vCode);
+      assert.deepEqual(
+        vEvents.map((e) => [e.type, e.version]),
+        [
+          ["room_created", 1],
+          ["settings_updated", 2],
+          ["member_joined", 3],
+          ["ready_changed", 4],
+        ],
+      );
+      // Every emitted notification must conform strictly to pgRoomNotificationSchema (no PII).
+      for (const notif of notifications) {
+        assert.equal(pgRoomNotificationSchema.safeParse(notif).success, true);
+      }
+
+      // Verify transactional rollback suppresses pg_notify delivery completely.
+      const beforeRollbackCount = vEvents.length;
+      await connection.query(`CREATE FUNCTION reject_room_update() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'rollback notify test'; END; $$;
+        CREATE TRIGGER reject_room_update BEFORE UPDATE ON "room"
+        FOR EACH ROW EXECUTE FUNCTION reject_room_update();`);
+      await assert.rejects(
+        updateRoomSettings(
+          prisma,
+          "alice",
+          { code: vCode, name: "Should Rollback", mode: "relay", maxPlayers: 3 },
+          { now: () => waitingClock },
+        ),
+      );
+      await connection.query('DROP TRIGGER reject_room_update ON "room"');
+      await connection.query("SELECT 1");
+      assert.equal(notifications.filter((n) => n.roomCode === vCode).length, beforeRollbackCount);
+
+      // authorizeRealtimeConnection allows active members, denies outsiders, and expires stale rooms.
+      assert.deepEqual(
+        await authorizeRealtimeConnection(prisma, "alice", vCode, { now: () => waitingClock }),
+        { status: "ok", roomCode: vCode, version: 4 },
+      );
+      assert.deepEqual(
+        await authorizeRealtimeConnection(prisma, "no_profile", vCode, { now: () => waitingClock }),
+        { status: "not_member" },
+      );
+      const expiredCheckClock = new Date(waitingClock.getTime() + WAITING_ROOM_TTL_MS + 1000);
+      assert.deepEqual(
+        await authorizeRealtimeConnection(prisma, "alice", vCode, { now: () => expiredCheckClock }),
+        { status: "closed" },
+      );
+      await connection.query("SELECT 1");
+      const expiryNotif = notifications.at(-1);
+      assert.equal(expiryNotif.roomCode, vCode);
+      assert.equal(expiryNotif.type, "room_expired");
+      assert.equal(expiryNotif.version, 5);
     } finally {
       try {
         if (prisma) await prisma.$disconnect();

@@ -1,4 +1,9 @@
 import "server-only";
+import {
+  pgRoomNotificationSchema,
+  REALTIME_PG_CHANNEL,
+  type PgRoomNotification,
+} from "@outcode/realtime-contracts";
 import type { PrismaClient, Room } from "@/generated/prisma/client";
 import {
   defaultRoomName,
@@ -70,20 +75,52 @@ async function lockRoomRows(tx: TxClient, roomIds: readonly string[]): Promise<v
   }
 }
 
-async function closeRoomAndReleaseMembers(tx: TxClient, roomId: string, now: Date): Promise<Room> {
+async function emitRoomNotification(
+  tx: TxClient,
+  event: Omit<PgRoomNotification, "emittedAtMs">,
+  now: Date,
+): Promise<void> {
+  const parsed = pgRoomNotificationSchema.parse({
+    ...event,
+    emittedAtMs: now.getTime(),
+  });
+  const payload = JSON.stringify(parsed);
+  // pg_notify inside a PostgreSQL transaction is transactional: delivered only on COMMIT,
+  // automatically discarded on ROLLBACK.
+  await tx.$executeRaw`SELECT pg_notify(${REALTIME_PG_CHANNEL}, ${payload})`;
+}
+
+async function closeRoomAndReleaseMembers(
+  tx: TxClient,
+  roomId: string,
+  now: Date,
+  reason: "room_closed" | "room_expired",
+  actorUserId?: string,
+): Promise<Room> {
   await tx.roomMember.updateMany({
     where: { roomId, status: "active" },
     data: { status: "left", isReady: false },
   });
-  return tx.room.update({
+  const closed = await tx.room.update({
     where: { id: roomId },
-    data: { status: "closed", closedAt: now },
+    data: { status: "closed", closedAt: now, version: { increment: 1 } },
   });
+  await emitRoomNotification(
+    tx,
+    {
+      roomCode: closed.code,
+      version: closed.version,
+      type: reason,
+      ...(actorUserId ? { actorUserId } : {}),
+    },
+    now,
+  );
+  return closed;
 }
 
 async function expireRoomIfNeeded(tx: TxClient, room: Room, now: Date): Promise<Room> {
   if (!isRoomExpired(room, now)) return room;
-  return closeRoomAndReleaseMembers(tx, room.id, now);
+  return closeRoomAndReleaseMembers(tx, room.id, now, "room_expired");
 }
 
 async function expireRoomById(
@@ -168,6 +205,7 @@ async function buildSnapshot(
     status: room.status,
     maxPlayers: room.maxPlayers,
     minPlayers,
+    version: room.version,
     hostUserId: room.hostUserId,
     startedAt: room.startedAt ? room.startedAt.toISOString() : null,
     closedAt: room.closedAt ? room.closedAt.toISOString() : null,
@@ -301,6 +339,17 @@ export async function createRoom(
             data: { roomId: room.id, userId, status: "active", isReady: false, joinedAt: now },
           });
 
+          await emitRoomNotification(
+            tx,
+            {
+              roomCode: room.code,
+              version: room.version,
+              type: "room_created",
+              actorUserId: userId,
+            },
+            now,
+          );
+
           return { status: "created" as const, snapshot: await buildSnapshot(tx, room, userId) };
         },
         { isolationLevel: "ReadCommitted" },
@@ -395,8 +444,19 @@ export async function joinRoom(
 
       const updatedRoom = await tx.room.update({
         where: { id: targetRoom.id },
-        data: { expiresAt: nextWaitingExpiry(now) },
+        data: { expiresAt: nextWaitingExpiry(now), version: { increment: 1 } },
       });
+
+      await emitRoomNotification(
+        tx,
+        {
+          roomCode: updatedRoom.code,
+          version: updatedRoom.version,
+          type: "member_joined",
+          actorUserId: userId,
+        },
+        now,
+      );
 
       return { status: "joined" as const, snapshot: await buildSnapshot(tx, updatedRoom, userId) };
     },
@@ -429,10 +489,20 @@ export async function leaveRoom(
     });
 
     if (remaining.length === 0) {
-      await tx.room.update({
+      const closed = await tx.room.update({
         where: { id: room.id },
-        data: { status: "closed", closedAt: now },
+        data: { status: "closed", closedAt: now, version: { increment: 1 } },
       });
+      await emitRoomNotification(
+        tx,
+        {
+          roomCode: closed.code,
+          version: closed.version,
+          type: "room_closed",
+          actorUserId: userId,
+        },
+        now,
+      );
       return { status: "left" as const, roomClosed: true, promotedHostUserId: null };
     }
 
@@ -448,29 +518,44 @@ export async function leaveRoom(
     }
 
     const minPlayers = ROOM_MODE_LIMITS[room.mode].minPlayers;
+    let updatedRoom: Room;
     if (room.status === "in_progress" && remaining.length < minPlayers) {
       await tx.roomMember.updateMany({
         where: { roomId: room.id, status: "active" },
         data: { isReady: false },
       });
-      await tx.room.update({
+      updatedRoom = await tx.room.update({
         where: { id: room.id },
         data: {
           hostUserId: nextHostUserId,
           status: "waiting",
           startedAt: null,
           expiresAt: nextWaitingExpiry(now),
+          version: { increment: 1 },
         },
       });
     } else {
-      await tx.room.update({
+      updatedRoom = await tx.room.update({
         where: { id: room.id },
         data: {
           hostUserId: nextHostUserId,
           expiresAt: room.status === "waiting" ? nextWaitingExpiry(now) : room.expiresAt,
+          version: { increment: 1 },
         },
       });
     }
+
+    await emitRoomNotification(
+      tx,
+      {
+        roomCode: updatedRoom.code,
+        version: updatedRoom.version,
+        type: "member_left",
+        actorUserId: userId,
+        ...(promotedHostUserId ? { targetUserId: promotedHostUserId } : {}),
+      },
+      now,
+    );
 
     return { status: "left" as const, roomClosed: false, promotedHostUserId };
   });
@@ -497,6 +582,14 @@ export async function toggleReady(
     async (tx, room) => {
       if (room.hostUserId === userId) return { status: "forbidden" as const };
 
+      const current = await tx.roomMember.findUnique({
+        where: { roomId_userId: { roomId: room.id, userId } },
+        select: { isReady: true },
+      });
+      if (current?.isReady === parsed.data.isReady) {
+        return { status: "updated" as const, snapshot: await buildSnapshot(tx, room, userId) };
+      }
+
       await tx.roomMember.update({
         where: { roomId_userId: { roomId: room.id, userId } },
         data: { isReady: parsed.data.isReady },
@@ -504,8 +597,19 @@ export async function toggleReady(
 
       const updatedRoom = await tx.room.update({
         where: { id: room.id },
-        data: { expiresAt: nextWaitingExpiry(now) },
+        data: { expiresAt: nextWaitingExpiry(now), version: { increment: 1 } },
       });
+
+      await emitRoomNotification(
+        tx,
+        {
+          roomCode: updatedRoom.code,
+          version: updatedRoom.version,
+          type: "ready_changed",
+          actorUserId: userId,
+        },
+        now,
+      );
 
       return { status: "updated" as const, snapshot: await buildSnapshot(tx, updatedRoom, userId) };
     },
@@ -538,6 +642,14 @@ export async function updateRoomSettings(
         return { status: "capacity_too_small" as const, activeCount };
       }
 
+      if (
+        parsed.data.name === room.name &&
+        parsed.data.mode === room.mode &&
+        parsed.data.maxPlayers === room.maxPlayers
+      ) {
+        return { status: "updated" as const, snapshot: await buildSnapshot(tx, room, userId) };
+      }
+
       if (parsed.data.mode !== room.mode) {
         await tx.roomMember.updateMany({
           where: { roomId: room.id, status: "active" },
@@ -552,8 +664,20 @@ export async function updateRoomSettings(
           mode: parsed.data.mode,
           maxPlayers: parsed.data.maxPlayers,
           expiresAt: nextWaitingExpiry(now),
+          version: { increment: 1 },
         },
       });
+
+      await emitRoomNotification(
+        tx,
+        {
+          roomCode: updatedRoom.code,
+          version: updatedRoom.version,
+          type: "settings_updated",
+          actorUserId: userId,
+        },
+        now,
+      );
 
       return { status: "updated" as const, snapshot: await buildSnapshot(tx, updatedRoom, userId) };
     },
@@ -595,8 +719,20 @@ export async function kickMember(
 
       const updatedRoom = await tx.room.update({
         where: { id: room.id },
-        data: { expiresAt: nextWaitingExpiry(now) },
+        data: { expiresAt: nextWaitingExpiry(now), version: { increment: 1 } },
       });
+
+      await emitRoomNotification(
+        tx,
+        {
+          roomCode: updatedRoom.code,
+          version: updatedRoom.version,
+          type: "member_kicked",
+          actorUserId: userId,
+          targetUserId: parsed.data.targetUserId,
+        },
+        now,
+      );
 
       return { status: "kicked" as const, snapshot: await buildSnapshot(tx, updatedRoom, userId) };
     },
@@ -642,8 +778,24 @@ export async function transferHost(
 
       const updatedRoom = await tx.room.update({
         where: { id: room.id },
-        data: { hostUserId: parsed.data.targetUserId, expiresAt: nextWaitingExpiry(now) },
+        data: {
+          hostUserId: parsed.data.targetUserId,
+          expiresAt: nextWaitingExpiry(now),
+          version: { increment: 1 },
+        },
       });
+
+      await emitRoomNotification(
+        tx,
+        {
+          roomCode: updatedRoom.code,
+          version: updatedRoom.version,
+          type: "host_transferred",
+          actorUserId: userId,
+          targetUserId: parsed.data.targetUserId,
+        },
+        now,
+      );
 
       return {
         status: "transferred" as const,
@@ -689,8 +841,24 @@ export async function startRoom(
 
       const updatedRoom = await tx.room.update({
         where: { id: room.id },
-        data: { status: "in_progress", startedAt: now, expiresAt: nextStagedExpiry(now) },
+        data: {
+          status: "in_progress",
+          startedAt: now,
+          expiresAt: nextStagedExpiry(now),
+          version: { increment: 1 },
+        },
       });
+
+      await emitRoomNotification(
+        tx,
+        {
+          roomCode: updatedRoom.code,
+          version: updatedRoom.version,
+          type: "match_started",
+          actorUserId: userId,
+        },
+        now,
+      );
 
       return { status: "started" as const, snapshot: await buildSnapshot(tx, updatedRoom, userId) };
     },
@@ -723,8 +891,24 @@ export async function returnToLobby(
 
       const updatedRoom = await tx.room.update({
         where: { id: room.id },
-        data: { status: "waiting", startedAt: null, expiresAt: nextWaitingExpiry(now) },
+        data: {
+          status: "waiting",
+          startedAt: null,
+          expiresAt: nextWaitingExpiry(now),
+          version: { increment: 1 },
+        },
       });
+
+      await emitRoomNotification(
+        tx,
+        {
+          roomCode: updatedRoom.code,
+          version: updatedRoom.version,
+          type: "returned_to_lobby",
+          actorUserId: userId,
+        },
+        now,
+      );
 
       return {
         status: "returned" as const,
@@ -753,7 +937,7 @@ export async function closeRoom(
     now,
     { hostOnly: true },
     async (tx, room) => {
-      await closeRoomAndReleaseMembers(tx, room.id, now);
+      await closeRoomAndReleaseMembers(tx, room.id, now, "room_closed", userId);
       return { status: "closed" as const };
     },
   );
@@ -895,4 +1079,26 @@ export async function getAuthorizedRoomMemberAvatarFile(
   if (targetMember.player.avatar !== "custom" || !targetMember.player.avatarFile) return null;
 
   return targetMember.player.avatarFile;
+}
+
+export async function authorizeRealtimeConnection(
+  prisma: PrismaClient,
+  userId: string,
+  rawCode: string,
+  options: ServiceOptions = {},
+) {
+  const now = resolveNow(options);
+  const room = await loadRoomWithExpiry(prisma, rawCode, now);
+  if (!room) return { status: "not_found" as const };
+
+  const membership = await prisma.roomMember.findUnique({
+    where: { roomId_userId: { roomId: room.id, userId } },
+    select: { status: true },
+  });
+
+  if (membership?.status === "kicked") return { status: "kicked" as const };
+  if (room.status === "closed") return { status: "closed" as const };
+  if (membership?.status !== "active") return { status: "not_member" as const };
+
+  return { status: "ok" as const, roomCode: room.code, version: room.version };
 }

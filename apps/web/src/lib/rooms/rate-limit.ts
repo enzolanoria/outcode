@@ -1,6 +1,6 @@
 import "server-only";
 
-export type RoomRateLimitAction = "create" | "join" | "lookup";
+export type RoomRateLimitAction = "create" | "join" | "lookup" | "realtime_token";
 
 type RateLimitRule = {
   windowMs: number;
@@ -16,6 +16,7 @@ export const ROOM_RATE_LIMITS: Record<RoomRateLimitAction, RateLimitRule> = {
   create: { windowMs: 60_000, max: 5 },
   join: { windowMs: 60_000, max: 15 },
   lookup: { windowMs: 60_000, max: 30 },
+  realtime_token: { windowMs: 60_000, max: 20 },
 };
 
 const MAX_BUCKETS = 5_000;

@@ -23,6 +23,9 @@ importers:
       '@fontsource-variable/syne':
         specifier: ^5.2.0
         version: 5.3.1
+      '@outcode/realtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/realtime-contracts
       '@prisma/adapter-pg':
         specifier: 7.10.1
         version: 7.10.1
@@ -108,6 +111,19 @@ importers:
       typescript-eslint:
         specifier: ^8.76.0
         version: 8.76.0(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3)
+
+  packages/realtime-contracts:
+    dependencies:
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: ^24
+        version: 24.19.5
+      typescript:
+        specifier: ~5.9.3
+        version: 5.9.3
 
 packages:
 

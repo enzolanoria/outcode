@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   devIndicators: false,
+  transpilePackages: ["@outcode/realtime-contracts"],
   experimental: { serverActions: { bodySizeLimit: "6mb" } },
   async headers() {
     return [

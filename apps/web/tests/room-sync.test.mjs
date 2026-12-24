@@ -64,6 +64,7 @@ function makeSnapshot(overrides = {}) {
     status: "waiting",
     maxPlayers: 4,
     minPlayers: 2,
+    version: 1,
     hostUserId: "host",
     startedAt: null,
     closedAt: null,

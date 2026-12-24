@@ -36,7 +36,11 @@ For existing local databases, start PostgreSQL and run `pnpm db:migrate` then `p
 
 ## Phase 04 — Private multiplayer rooms
 
-Signed-in players with completed profiles can access the centralized `/rooms` hub from `/dashboard` or the account navigation to create private lobbies (optional room name, game mode, and 2–8 player capacity) or look up six-character invite codes (`XXX-XXX`) to preview room metadata before explicitly joining. Visiting `/rooms/[code]` shows a safe join confirmation card without exposing player rosters for non-members, and an interactive lobby for members with copyable room codes/invite links, non-host readiness toggles, host-only room settings, confirmed kick/transfer-host/close-room controls, room-scoped custom avatars, match start eligibility, a **Match staged** view with host **Return to lobby** support, and automatic ~2.5-second lobby synchronization that pauses in inactive tabs and preserves unsaved host edits. Real-time WebSockets, live gameplay, and code execution remain planned for Phase 05+.
+Signed-in players with completed profiles can access the centralized `/rooms` hub from `/dashboard` or the account navigation to create private lobbies (optional room name, game mode, and 2–8 player capacity) or look up six-character invite codes (`XXX-XXX`) to preview room metadata before explicitly joining. Visiting `/rooms/[code]` shows a safe join confirmation card without exposing player rosters for non-members, and an interactive lobby for members with copyable room codes/invite links, non-host readiness toggles, host-only room settings, confirmed kick/transfer-host/close-room controls, room-scoped custom avatars, match start eligibility, a **Match staged** view with host **Return to lobby** support, and automatic ~2.5-second lobby synchronization that pauses in inactive tabs and preserves unsaved host edits.
+
+## Phase 05A — Real-time contracts, room versioning, and auth tickets
+
+Phase 05A lays the shared foundation for upcoming Socket.IO transport (Phases 05B–05D): `@outcode/realtime-contracts` defines typed event, presence, bridge-health, clock-sync, and single-use HMAC ticket contracts; `Room.version` tracks monotonic room revisions across PostgreSQL mutations with transactional `pg_notify` delivery; and `POST /api/realtime/token` mints short-lived (30-second) connection tickets for active room members when `REALTIME_TOKEN_SECRET` is configured in `apps/web/.env`. Live Socket.IO server, client integration, gameplay, and code execution remain planned for subsequent phases.
 
 ## Local development
 

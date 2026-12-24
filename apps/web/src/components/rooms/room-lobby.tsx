@@ -97,6 +97,7 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
 
   function applySnapshot(next: RoomSnapshot, { fromPoll = false } = {}) {
     const previous = latestSnapshotRef.current;
+    if (next.version < previous.version) return;
     if (fromPoll && areRoomSnapshotsEqual(previous, next)) return;
 
     latestSnapshotRef.current = next;

@@ -54,6 +54,7 @@ export function areRoomSnapshotsEqual(a: RoomSnapshot, b: RoomSnapshot): boolean
     a.status !== b.status ||
     a.maxPlayers !== b.maxPlayers ||
     a.minPlayers !== b.minPlayers ||
+    a.version !== b.version ||
     a.hostUserId !== b.hostUserId ||
     a.startedAt !== b.startedAt ||
     a.closedAt !== b.closedAt ||
@@ -120,6 +121,9 @@ export function isValidRoomSnapshotShape(value: unknown): value is RoomSnapshot 
     !ROOM_STATUSES.includes(value.status as (typeof ROOM_STATUSES)[number]) ||
     typeof value.maxPlayers !== "number" ||
     typeof value.minPlayers !== "number" ||
+    typeof value.version !== "number" ||
+    !Number.isInteger(value.version) ||
+    value.version < 1 ||
     typeof value.hostUserId !== "string" ||
     typeof value.expiresAt !== "string" ||
     typeof value.canStart !== "boolean" ||

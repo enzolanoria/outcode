@@ -1,0 +1,147 @@
+import { z } from "zod";
+
+export const REALTIME_PG_CHANNEL = "outcode_room_events";
+export const REALTIME_TICKET_VERSION = 1 as const;
+export const REALTIME_TICKET_TTL_MS = 30_000;
+export const REALTIME_TICKET_MIN_SECRET_LENGTH = 32;
+export const REALTIME_IDLE_REVALIDATE_MS = 60_000;
+export const PRESENCE_RECONNECT_GRACE_MS = 10_000;
+
+export const PRESENCE_STATUSES = ["online", "reconnecting", "offline", "unknown"] as const;
+export type PresenceStatus = (typeof PRESENCE_STATUSES)[number];
+
+export const ROOM_EVENT_TYPES = [
+  "room_created",
+  "member_joined",
+  "member_left",
+  "ready_changed",
+  "settings_updated",
+  "member_kicked",
+  "host_transferred",
+  "match_started",
+  "returned_to_lobby",
+  "room_closed",
+  "room_expired",
+] as const;
+export type RoomEventType = (typeof ROOM_EVENT_TYPES)[number];
+
+const canonicalRoomCodeSchema = z.string().regex(/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/);
+const entityIdSchema = z.string().min(1).max(128);
+
+export const presenceStatusSchema = z.enum(PRESENCE_STATUSES);
+
+// Strict notification envelope sent over PostgreSQL NOTIFY.
+// Contains identifiers and metadata only — never credentials, session tokens, or private profile fields.
+export const pgRoomNotificationSchema = z.strictObject({
+  roomCode: canonicalRoomCodeSchema,
+  version: z.number().int().positive(),
+  type: z.enum(ROOM_EVENT_TYPES),
+  actorUserId: entityIdSchema.optional(),
+  targetUserId: entityIdSchema.optional(),
+  emittedAtMs: z.number().int().nonnegative(),
+});
+export type PgRoomNotification = z.infer<typeof pgRoomNotificationSchema>;
+
+export const realtimeTicketPayloadSchema = z.strictObject({
+  v: z.literal(REALTIME_TICKET_VERSION),
+  jti: z.string().uuid(),
+  sub: entityIdSchema,
+  sid: entityIdSchema,
+  roomCode: canonicalRoomCodeSchema,
+  iat: z.number().int().nonnegative(),
+  exp: z.number().int().positive(),
+});
+export type RealtimeTicketPayload = z.infer<typeof realtimeTicketPayloadSchema>;
+
+export const roomChangedEventSchema = z.strictObject({
+  roomCode: canonicalRoomCodeSchema,
+  version: z.number().int().positive(),
+  type: z.enum(ROOM_EVENT_TYPES),
+});
+export type RoomChangedEvent = z.infer<typeof roomChangedEventSchema>;
+
+export const roomKickedEventSchema = z.strictObject({
+  roomCode: canonicalRoomCodeSchema,
+  version: z.number().int().positive(),
+});
+export type RoomKickedEvent = z.infer<typeof roomKickedEventSchema>;
+
+export const roomClosedEventSchema = z.strictObject({
+  roomCode: canonicalRoomCodeSchema,
+  version: z.number().int().positive(),
+  reason: z.enum(["closed", "expired"]),
+});
+export type RoomClosedEvent = z.infer<typeof roomClosedEventSchema>;
+
+// Presence is sequenced independently from Room.version via presenceSeq.
+export const roomPresenceEventSchema = z.strictObject({
+  roomCode: canonicalRoomCodeSchema,
+  presenceSeq: z.number().int().nonnegative(),
+  members: z.record(entityIdSchema, presenceStatusSchema),
+});
+export type RoomPresenceEvent = z.infer<typeof roomPresenceEventSchema>;
+
+export const roomBridgeStatusEventSchema = z.strictObject({
+  healthy: z.boolean(),
+});
+export type RoomBridgeStatusEvent = z.infer<typeof roomBridgeStatusEventSchema>;
+
+export const roomSubscribedAckSchema = z.strictObject({
+  roomCode: canonicalRoomCodeSchema,
+  presenceSeq: z.number().int().nonnegative(),
+  members: z.record(entityIdSchema, presenceStatusSchema),
+  bridgeHealthy: z.boolean(),
+  serverTimeMs: z.number().int().nonnegative(),
+});
+export type RoomSubscribedAck = z.infer<typeof roomSubscribedAckSchema>;
+
+export const clockSyncRequestSchema = z.strictObject({
+  clientSentAtMs: z.number().finite().nonnegative(),
+});
+export type ClockSyncRequest = z.infer<typeof clockSyncRequestSchema>;
+
+export const clockSyncResponseSchema = z.strictObject({
+  clientSentAtMs: z.number().finite().nonnegative(),
+  serverReceivedAtMs: z.number().int().nonnegative(),
+  serverSentAtMs: z.number().int().nonnegative(),
+});
+export type ClockSyncResponse = z.infer<typeof clockSyncResponseSchema>;
+
+/**
+ * Estimates clock offset (serverTime - clientTime) and round-trip latency using
+ * NTP-style symmetric four-timestamp calculation so browser timers can align to server time.
+ */
+export function computeClockOffsetMs(
+  clientSentAtMs: number,
+  serverReceivedAtMs: number,
+  serverSentAtMs: number,
+  clientReceivedAtMs: number,
+): { offsetMs: number; rttMs: number } {
+  const rttMs = Math.max(
+    0,
+    clientReceivedAtMs - clientSentAtMs - (serverSentAtMs - serverReceivedAtMs),
+  );
+  const offsetMs = Math.round(
+    (serverReceivedAtMs - clientSentAtMs + (serverSentAtMs - clientReceivedAtMs)) / 2,
+  );
+  return { offsetMs, rttMs };
+}
+
+export type ServerToClientEvents = {
+  "room:changed": (event: RoomChangedEvent) => void;
+  "room:kicked": (event: RoomKickedEvent) => void;
+  "room:closed": (event: RoomClosedEvent) => void;
+  "room:presence": (event: RoomPresenceEvent) => void;
+  "room:bridge_status": (event: RoomBridgeStatusEvent) => void;
+  "room:resync": (event: { roomCode: string }) => void;
+};
+
+export type ClientToServerEvents = {
+  "room:subscribe": (
+    ack: (response: { ok: true; data: RoomSubscribedAck } | { ok: false; reason: string }) => void,
+  ) => void;
+  "clock:sync": (
+    request: ClockSyncRequest,
+    ack: (response: { ok: true; data: ClockSyncResponse } | { ok: false; reason: string }) => void,
+  ) => void;
+};
