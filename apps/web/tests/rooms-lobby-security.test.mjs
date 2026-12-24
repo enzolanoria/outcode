@@ -609,6 +609,43 @@ test(
           assert.equal(expiredRow.status, "closed");
         },
       );
+
+      await t.test(
+        "active-member snapshot polling is unthrottled and returns 401 immediately after sign-out",
+        async () => {
+          const pollRoom = await action(host, "/rooms", "createRoomAction", [
+            { name: "Polling Room", mode: "rush", maxPlayers: 2 },
+          ]);
+          const pollCode = pollRoom.content.match(/"code":"([A-Z2-9]{6})"/)?.[1];
+          assert.ok(pollCode);
+
+          // 35 consecutive active-member polls succeed without hitting the non-member lookup limiter.
+          for (let i = 0; i < 35; i++) {
+            const pollRes = await globalThis.fetch(`${base}/api/rooms/${pollCode}`, {
+              headers: { Cookie: host.cookie },
+            });
+            assert.equal(pollRes.status, 200);
+            assert.equal(pollRes.headers.get("cache-control"), "private, no-store");
+            const body = await pollRes.json();
+            assert.equal(body.status, "ok");
+            assert.equal(body.snapshot.code, pollCode);
+          }
+
+          // Signing out invalidates session so the next poll immediately returns 401.
+          const signout = await globalThis.fetch(`${base}/api/auth/sign-out`, {
+            method: "POST",
+            headers: { Origin: base, Cookie: host.cookie, "Content-Type": "application/json" },
+            body: "{}",
+          });
+          assert.equal(signout.status, 200);
+
+          const afterSignout = await globalThis.fetch(`${base}/api/rooms/${pollCode}`, {
+            headers: { Cookie: host.cookie },
+          });
+          assert.equal(afterSignout.status, 401);
+          assert.equal(afterSignout.headers.get("cache-control"), "private, no-store");
+        },
+      );
     } finally {
       if (server) server.kill();
       for (const player of players) {

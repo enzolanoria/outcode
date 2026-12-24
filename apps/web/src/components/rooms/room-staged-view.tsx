@@ -1,6 +1,15 @@
 "use client";
 
-import { AlertCircle, ArrowLeft, Construction, Crown, LogOut, Users, XCircle } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowLeft,
+  Construction,
+  Crown,
+  LogOut,
+  Users,
+  WifiOff,
+  XCircle,
+} from "lucide-react";
 import { ProfileAvatar } from "@/components/account/profile-avatar";
 import { Button, Eyebrow } from "@/components/ui/primitives";
 import { languages, skills } from "@/config/profile";
@@ -15,6 +24,7 @@ export function RoomStagedView({
   closing,
   feedback,
   error,
+  syncIssue,
   onReturnToLobby,
   onRequestClose,
   onLeave,
@@ -26,6 +36,7 @@ export function RoomStagedView({
   closing: boolean;
   feedback: string | null;
   error: string | null;
+  syncIssue: string | null;
   onReturnToLobby: () => void;
   onRequestClose: () => void;
   onLeave: () => void;
@@ -61,6 +72,13 @@ export function RoomStagedView({
           </div>
         </div>
       </div>
+
+      {syncIssue && (
+        <p className="room-sync-banner" role="status" aria-live="polite">
+          <WifiOff size={16} aria-hidden="true" />
+          <span>{syncIssue}</span>
+        </p>
+      )}
 
       {feedback && (
         <p className="room-feedback-banner" role="status" aria-live="polite">
@@ -136,8 +154,8 @@ export function RoomStagedView({
           <p className="room-inline-notice" role="status">
             <Construction size={16} aria-hidden="true" />
             <span>
-              Live gameplay, real-time synchronization, and code execution will arrive in upcoming
-              phases. Refresh the page if another player leaves or the host returns to the lobby.
+              Live gameplay and code execution will arrive in upcoming phases. Room state stays
+              synchronized automatically while this tab is active.
             </span>
           </p>
 

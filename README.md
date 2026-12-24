@@ -34,9 +34,9 @@ Complete and submit all 10 answers once. The server checks the authorized attemp
 
 For existing local databases, start PostgreSQL and run `pnpm db:migrate` then `pnpm db:generate`. The additive migration preserves accounts and profile data. See [First Commit testing](docs/first-commit.md#development-checks) for verification.
 
-## Phase 04A–04C — Private multiplayer rooms
+## Phase 04 — Private multiplayer rooms
 
-Signed-in players with completed profiles can access the centralized `/rooms` hub from `/dashboard` or the account navigation to create private lobbies (optional room name, game mode, and 2–8 player capacity) or look up six-character invite codes (`XXX-XXX`) to preview room metadata before explicitly joining. Visiting `/rooms/[code]` shows a safe join confirmation card without exposing player rosters for non-members, and an interactive lobby for members with copyable room codes/invite links, non-host readiness toggles, host-only room settings, confirmed kick/transfer-host/close-room controls, room-scoped custom avatars, match start eligibility, and a **Match staged** view with host **Return to lobby** support. Live gameplay, code execution, and automatic lobby polling remain planned for future phases.
+Signed-in players with completed profiles can access the centralized `/rooms` hub from `/dashboard` or the account navigation to create private lobbies (optional room name, game mode, and 2–8 player capacity) or look up six-character invite codes (`XXX-XXX`) to preview room metadata before explicitly joining. Visiting `/rooms/[code]` shows a safe join confirmation card without exposing player rosters for non-members, and an interactive lobby for members with copyable room codes/invite links, non-host readiness toggles, host-only room settings, confirmed kick/transfer-host/close-room controls, room-scoped custom avatars, match start eligibility, a **Match staged** view with host **Return to lobby** support, and automatic ~2.5-second lobby synchronization that pauses in inactive tabs and preserves unsaved host edits. Real-time WebSockets, live gameplay, and code execution remain planned for Phase 05+.
 
 ## Local development
 

@@ -1,6 +1,6 @@
 # outcode roadmap
 
-Phases 01, 02, 03A, 03B and 03C are implemented for local development. Phase 03A delivers the player dashboard and labeled gameplay previews. The remaining phases are proposed work. The order describes dependencies and carries no release dates.
+Phases 01, 02, 03A, 03B, 03C and 04 (04A–04D) are implemented for local development. Phase 04 delivers private multiplayer rooms, invite codes, host controls, staged matches, room-scoped avatars, and automatic lobby snapshot synchronization. The remaining phases are proposed work. The order describes dependencies and carries no release dates.
 
 | Phase     | Scope                                   |
 | --------- | --------------------------------------- |

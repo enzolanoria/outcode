@@ -15,6 +15,7 @@ import {
   Play,
   UserMinus,
   Users,
+  WifiOff,
   XCircle,
 } from "lucide-react";
 import {
@@ -32,6 +33,16 @@ import { Dialog } from "@/components/ui/dialog";
 import { Button, ButtonLink, Eyebrow } from "@/components/ui/primitives";
 import { languages, skills } from "@/config/profile";
 import type { RoomMemberSnapshot, RoomMode, RoomSnapshot } from "@/config/rooms";
+import { useRoomPolling } from "@/hooks/use-room-polling";
+import type { RoomTerminalOutcome } from "@/lib/rooms/poller";
+import {
+  areRoomSnapshotsEqual,
+  parseRoomPollResponse,
+  ROOM_POLL_TIMEOUT_MS,
+  validateConfirmDialog,
+  type RoomConfirmDialogState,
+  type RoomSettingsValues,
+} from "@/lib/rooms/sync";
 import {
   getRoomModeMeta,
   ROOM_STATUS_LABELS,
@@ -43,12 +54,6 @@ import { RoomStagedView } from "./room-staged-view";
 
 type BusyAction =
   "ready" | "settings" | "kick" | "transfer" | "start" | "return" | "close" | "leave" | null;
-
-type ConfirmState =
-  | { kind: "kick"; member: RoomMemberSnapshot }
-  | { kind: "transfer"; member: RoomMemberSnapshot }
-  | { kind: "close" }
-  | null;
 
 export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }) {
   const router = useRouter();
@@ -63,7 +68,8 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
   const [busyAction, setBusyAction] = useState<BusyAction>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [confirmState, setConfirmState] = useState<ConfirmState>(null);
+  const [syncIssue, setSyncIssue] = useState<string | null>(null);
+  const [confirmState, setConfirmState] = useState<RoomConfirmDialogState>(null);
   const [copiedTarget, setCopiedTarget] = useState<"code" | "link" | null>(null);
   const [copyError, setCopyError] = useState<string | null>(null);
 
@@ -72,9 +78,16 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
       ? snapshotOverride.snapshot
       : initialSnapshot;
 
-  function applySnapshot(next: RoomSnapshot) {
-    setSnapshotOverride({ base: initialSnapshot, snapshot: next });
-  }
+  const latestSnapshotRef = useRef(snapshot);
+  const confirmStateRef = useRef(confirmState);
+
+  useEffect(() => {
+    latestSnapshotRef.current = snapshot;
+  }, [snapshot]);
+
+  useEffect(() => {
+    confirmStateRef.current = confirmState;
+  }, [confirmState]);
 
   useEffect(() => {
     return () => {
@@ -82,40 +95,92 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
     };
   }, []);
 
+  function applySnapshot(next: RoomSnapshot, { fromPoll = false } = {}) {
+    const previous = latestSnapshotRef.current;
+    if (fromPoll && areRoomSnapshotsEqual(previous, next)) return;
+
+    latestSnapshotRef.current = next;
+    setSnapshotOverride({ base: initialSnapshot, snapshot: next });
+
+    if (
+      fromPoll &&
+      (previous.status !== next.status ||
+        previous.viewer.isReady !== next.viewer.isReady ||
+        previous.viewer.isHost !== next.viewer.isHost ||
+        previous.mode !== next.mode ||
+        previous.name !== next.name)
+    ) {
+      setFeedback(null);
+    }
+
+    const validation = validateConfirmDialog(confirmStateRef.current, next);
+    if (!validation.valid) {
+      confirmStateRef.current = null;
+      setConfirmState(null);
+      setFeedback(null);
+      setError(validation.reason);
+    }
+  }
+
+  function handleTerminalOutcome(outcome: RoomTerminalOutcome) {
+    confirmStateRef.current = null;
+    setConfirmState(null);
+    if (outcome.kind === "unauthorized") {
+      router.push("/login");
+      return;
+    }
+    if (outcome.kind === "profile_required") {
+      router.push("/onboarding");
+      return;
+    }
+    router.refresh();
+  }
+
+  const { pauseForMutation, resumeAfterMutation, stopPolling } = useRoomPolling({
+    code: snapshot.code,
+    enabled: snapshot.status !== "closed",
+    isMutatingRef: mutatingRef,
+    requestSeqRef,
+    onSnapshot: (next) => applySnapshot(next, { fromPoll: true }),
+    onTerminal: handleTerminalOutcome,
+    onSyncIssueChange: (issue) => setSyncIssue((current) => (current === issue ? current : issue)),
+  });
+
   const busy = busyAction !== null;
 
   async function syncLatestSnapshot(seq: number, fallbackMessage: string) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), ROOM_POLL_TIMEOUT_MS);
     try {
       const response = await fetch(`/api/rooms/${encodeURIComponent(snapshot.code)}`, {
         cache: "no-store",
+        signal: controller.signal,
       });
       if (seq !== requestSeqRef.current) return;
 
-      if (response.ok) {
-        const data = (await response.json()) as
-          { status: "ok"; snapshot: RoomSnapshot } | { status: "closed" };
-        if (seq !== requestSeqRef.current) return;
-        if (data.status === "ok") {
-          applySnapshot(data.snapshot);
-          setError(fallbackMessage);
-          return;
-        }
-        if (data.status === "closed") {
-          router.refresh();
-          return;
-        }
+      let body: unknown = null;
+      try {
+        body = await response.json();
+      } catch {
+        body = null;
       }
+      if (seq !== requestSeqRef.current) return;
 
-      if (response.status === 401) {
-        router.push("/login");
+      const outcome = parseRoomPollResponse(response.status, body);
+      if (outcome.kind === "ok") {
+        applySnapshot(outcome.snapshot);
+        setError(fallbackMessage);
         return;
       }
-      if (response.status === 403 || response.status === 404) {
-        router.refresh();
+      if (outcome.kind !== "transient_error") {
+        stopPolling();
+        handleTerminalOutcome(outcome);
         return;
       }
     } catch {
       // Keep the action feedback visible even if snapshot refresh fails.
+    } finally {
+      clearTimeout(timeoutId);
     }
     if (seq === requestSeqRef.current) setError(fallbackMessage);
   }
@@ -129,6 +194,7 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
     if (mutatingRef.current) return;
     mutatingRef.current = true;
     const seq = ++requestSeqRef.current;
+    pauseForMutation();
     setBusyAction(kind);
     setError(null);
     setFeedback(null);
@@ -143,6 +209,7 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
       if (seq === requestSeqRef.current) {
         mutatingRef.current = false;
         setBusyAction(null);
+        resumeAfterMutation();
       }
     }
   }
@@ -185,6 +252,7 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
           case "kicked":
           case "not_member":
           case "not_found":
+            stopPolling();
             router.refresh();
             return;
           case "invalid":
@@ -201,7 +269,8 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
     mode: RoomMode;
     maxPlayers: number;
     modeChanged: boolean;
-  }) {
+  }): Promise<RoomSettingsValues | null> {
+    let savedValues: RoomSettingsValues | null = null;
     await runMutation(
       "settings",
       () =>
@@ -215,6 +284,11 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
         switch (result.status) {
           case "updated":
             applySnapshot(result.snapshot);
+            savedValues = {
+              name: result.snapshot.name,
+              mode: result.snapshot.mode,
+              maxPlayers: result.snapshot.maxPlayers,
+            };
             setFeedback(
               input.modeChanged
                 ? "Room settings saved. Game mode changed, so player readiness was reset."
@@ -240,6 +314,7 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
           case "kicked":
           case "not_member":
           case "not_found":
+            stopPolling();
             router.refresh();
             return;
           case "invalid":
@@ -249,6 +324,7 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
       },
       "Could not save room settings right now. Try again.",
     );
+    return savedValues;
   }
 
   function handleConfirmKick(member: RoomMemberSnapshot) {
@@ -263,6 +339,7 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
               applySnapshot(result.snapshot);
               setFeedback(`${member.displayName} was removed from the room.`);
             } else {
+              stopPolling();
               router.refresh();
             }
             return;
@@ -281,6 +358,7 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
           case "closed":
           case "not_member":
           case "not_found":
+            stopPolling();
             router.refresh();
             return;
           case "invalid":
@@ -322,6 +400,7 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
           case "kicked":
           case "not_member":
           case "not_found":
+            stopPolling();
             router.refresh();
             return;
           case "invalid":
@@ -365,6 +444,7 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
           case "kicked":
           case "not_member":
           case "not_found":
+            stopPolling();
             router.refresh();
             return;
           case "invalid":
@@ -396,6 +476,7 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
           case "kicked":
           case "not_member":
           case "not_found":
+            stopPolling();
             router.refresh();
             return;
           case "invalid":
@@ -415,6 +496,7 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
       async (result, seq) => {
         switch (result.status) {
           case "closed":
+            stopPolling();
             router.push("/rooms");
             router.refresh();
             return;
@@ -424,6 +506,7 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
           case "kicked":
           case "not_member":
           case "not_found":
+            stopPolling();
             router.refresh();
             return;
           case "invalid":
@@ -445,11 +528,13 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
           result.status === "closed" ||
           result.status === "not_found"
         ) {
+          stopPolling();
           router.push("/rooms");
           router.refresh();
           return;
         }
         if (result.status === "kicked" || result.status === "not_member") {
+          stopPolling();
           router.refresh();
           return;
         }
@@ -523,6 +608,7 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
           closing={busyAction === "close"}
           feedback={feedback}
           error={error}
+          syncIssue={syncIssue}
           onReturnToLobby={handleReturnToLobby}
           onRequestClose={() => setConfirmState({ kind: "close" })}
           onLeave={handleLeave}
@@ -597,6 +683,13 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
           )}
         </div>
       </div>
+
+      {syncIssue && (
+        <p className="room-sync-banner" role="status" aria-live="polite">
+          <WifiOff size={16} aria-hidden="true" />
+          <span>{syncIssue}</span>
+        </p>
+      )}
 
       {feedback && (
         <p className="room-feedback-banner" role="status" aria-live="polite">
@@ -761,7 +854,6 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
             <>
               <h2 id="room-details-heading">Host settings</h2>
               <RoomSettingsForm
-                key={`${snapshot.name}|${snapshot.mode}|${snapshot.maxPlayers}`}
                 snapshot={snapshot}
                 busy={busy}
                 saving={busyAction === "settings"}
@@ -794,8 +886,7 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
                 </div>
               </dl>
               <p className="dashboard-note">
-                Refresh the page to check for roster, readiness, or setting updates from other
-                players.
+                Lobby updates synchronize automatically while this tab is active.
               </p>
             </>
           )}

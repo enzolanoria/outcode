@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AlertCircle, Check, Save } from "lucide-react";
+import { AlertCircle, Check, RotateCcw, Save } from "lucide-react";
 import { Button } from "@/components/ui/primitives";
 import { modes } from "@/config/content";
 import {
@@ -11,6 +11,13 @@ import {
   type RoomMode,
   type RoomSnapshot,
 } from "@/config/rooms";
+import {
+  createHostSettingsDraft,
+  reconcileHostSettingsDraft,
+  updateHostSettingsDraftField,
+  type HostSettingsDraft,
+  type RoomSettingsValues,
+} from "@/lib/rooms/sync";
 
 const PLAYER_COUNT_OPTIONS = Array.from(
   { length: ROOM_MAX_PLAYERS - ROOM_MIN_PLAYERS + 1 },
@@ -31,18 +38,28 @@ export function RoomSettingsForm({
     mode: RoomMode;
     maxPlayers: number;
     modeChanged: boolean;
-  }) => Promise<void>;
+  }) => Promise<RoomSettingsValues | null>;
 }) {
-  const [name, setName] = useState(snapshot.name);
-  const [mode, setMode] = useState<RoomMode>(snapshot.mode);
-  const [maxPlayers, setMaxPlayers] = useState<number>(snapshot.maxPlayers);
+  const serverValues: RoomSettingsValues = {
+    name: snapshot.name,
+    mode: snapshot.mode,
+    maxPlayers: snapshot.maxPlayers,
+  };
+
+  const [draftState, setDraftState] = useState<HostSettingsDraft>(() =>
+    createHostSettingsDraft(serverValues),
+  );
   const [validationError, setValidationError] = useState<string | null>(null);
 
+  const draft = reconcileHostSettingsDraft(draftState, serverValues);
+  const { name, mode, maxPlayers } = draft.values;
   const trimmedName = name.trim();
   const activeCount = snapshot.members.length;
-  const modeChanged = mode !== snapshot.mode;
+  const modeChanged = mode !== serverValues.mode;
   const hasChanges =
-    trimmedName !== snapshot.name || mode !== snapshot.mode || maxPlayers !== snapshot.maxPlayers;
+    trimmedName !== serverValues.name ||
+    mode !== serverValues.mode ||
+    maxPlayers !== serverValues.maxPlayers;
   const capacityTooSmall = maxPlayers < activeCount;
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -59,11 +76,38 @@ export function RoomSettingsForm({
     }
 
     setValidationError(null);
-    await onSave({ name: trimmedName, mode, maxPlayers, modeChanged });
+    const saved = await onSave({ name: trimmedName, mode, maxPlayers, modeChanged });
+    if (saved) {
+      setDraftState(createHostSettingsDraft(saved));
+    }
   }
 
   return (
     <form className="account-form room-form" onSubmit={handleSubmit} noValidate>
+      {draft.conflict && (
+        <div className="room-conflict-notice" role="status" aria-live="polite">
+          <div className="room-conflict-text">
+            <AlertCircle size={16} aria-hidden="true" />
+            <span>
+              Room settings changed elsewhere while you were editing. Load the latest settings or
+              save to keep your draft.
+            </span>
+          </div>
+          <Button
+            variant="quiet"
+            className="room-compact-btn"
+            disabled={busy}
+            onClick={() => {
+              setDraftState(createHostSettingsDraft(serverValues));
+              setValidationError(null);
+            }}
+          >
+            <RotateCcw size={14} aria-hidden="true" />
+            Load latest settings
+          </Button>
+        </div>
+      )}
+
       <div className="form-field">
         <label htmlFor="settings-room-name">Room name</label>
         <input
@@ -73,7 +117,7 @@ export function RoomSettingsForm({
           maxLength={ROOM_NAME_MAX_LENGTH}
           value={name}
           onChange={(e) => {
-            setName(e.target.value);
+            setDraftState(updateHostSettingsDraftField(draft, "name", e.target.value));
             if (validationError) setValidationError(null);
           }}
           disabled={busy}
@@ -98,7 +142,9 @@ export function RoomSettingsForm({
                   name="settings-mode"
                   value={item.id}
                   checked={selected}
-                  onChange={() => setMode(item.id)}
+                  onChange={() =>
+                    setDraftState(updateHostSettingsDraftField(draft, "mode", item.id))
+                  }
                 />
                 <span className="room-mode-option-head">
                   <Icon size={17} aria-hidden="true" />
@@ -128,7 +174,9 @@ export function RoomSettingsForm({
           name="maxPlayers"
           value={maxPlayers}
           onChange={(e) => {
-            setMaxPlayers(Number(e.target.value));
+            setDraftState(
+              updateHostSettingsDraftField(draft, "maxPlayers", Number(e.target.value)),
+            );
             if (validationError) setValidationError(null);
           }}
           disabled={busy}
