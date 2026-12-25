@@ -1,5 +1,18 @@
+import {
+  CODE_RUSH_SCORING_DEFAULTS,
+  type MatchProblemProgress,
+  type MatchScoringRules,
+  type MatchStandingEntry,
+} from "@outcode/realtime-contracts/scoring";
 import type { ExecutionLanguage, ProblemDifficulty, StarterCodeMap } from "./execution";
 import type { RoomMode } from "./rooms";
+
+export {
+  CODE_RUSH_SCORING_DEFAULTS,
+  type MatchProblemProgress,
+  type MatchScoringRules,
+  type MatchStandingEntry,
+};
 
 export const MATCH_STATUSES = [
   "countdown",
@@ -53,11 +66,12 @@ export type MatchRulesConfig = {
    */
   requiredProblemLanguages: readonly ExecutionLanguage[];
   allProblemsAccessibleOnStart: boolean;
+  scoring: MatchScoringRules;
 };
 
 /**
- * Configurable server-owned default rules for Code Rush (Phase 07A).
- * Client requests may never override durations, countdowns, or problem assignments.
+ * Configurable server-owned default rules for Code Rush (Phase 07A–07B).
+ * Client requests may never override durations, countdowns, scoring rules, or problem assignments.
  */
 export const CODE_RUSH_DEFAULT_RULES: MatchRulesConfig = {
   mode: "rush",
@@ -70,6 +84,10 @@ export const CODE_RUSH_DEFAULT_RULES: MatchRulesConfig = {
   allowedLanguages: ["cpp", "python", "javascript"],
   requiredProblemLanguages: ["cpp", "python", "javascript"],
   allProblemsAccessibleOnStart: true,
+  scoring: {
+    pointsByDifficulty: { ...CODE_RUSH_SCORING_DEFAULTS.pointsByDifficulty },
+    wrongSubmissionPenaltySeconds: CODE_RUSH_SCORING_DEFAULTS.wrongSubmissionPenaltySeconds,
+  },
 };
 
 export const COMPETITIVE_MODE_DEFAULT_RULES: Record<CompetitiveGameMode, MatchRulesConfig> = {
@@ -80,41 +98,58 @@ export function isCompetitiveModeSupported(mode: RoomMode): mode is CompetitiveG
   return (COMPETITIVE_SUPPORTED_MODES as readonly string[]).includes(mode);
 }
 
+function clampInt(value: number | undefined, fallback: number, min: number, max: number): number {
+  const candidate = typeof value === "number" && Number.isFinite(value) ? value : fallback;
+  return Math.max(min, Math.min(max, Math.trunc(candidate)));
+}
+
 export function resolveMatchRules(
   mode: CompetitiveGameMode,
   overrides?: Partial<Omit<MatchRulesConfig, "mode">>,
 ): MatchRulesConfig {
   const base = COMPETITIVE_MODE_DEFAULT_RULES[mode];
-  if (!overrides) return { ...base };
+  if (!overrides) {
+    return {
+      ...base,
+      problemSlots: [...base.problemSlots],
+      allowedLanguages: [...base.allowedLanguages],
+      requiredProblemLanguages: [...base.requiredProblemLanguages],
+      scoring: {
+        pointsByDifficulty: { ...base.scoring.pointsByDifficulty },
+        wrongSubmissionPenaltySeconds: base.scoring.wrongSubmissionPenaltySeconds,
+      },
+    };
+  }
 
-  const minPlayers = Math.max(
+  const minPlayers = clampInt(
+    overrides.minPlayers,
+    base.minPlayers,
     MATCH_RULE_BOUNDS.MIN_PLAYERS,
-    Math.min(MATCH_RULE_BOUNDS.MAX_PLAYERS, Math.trunc(overrides.minPlayers ?? base.minPlayers)),
+    MATCH_RULE_BOUNDS.MAX_PLAYERS,
   );
-  const maxPlayers = Math.max(
+  const maxPlayers = clampInt(
+    overrides.maxPlayers,
+    base.maxPlayers,
     minPlayers,
-    Math.min(MATCH_RULE_BOUNDS.MAX_PLAYERS, Math.trunc(overrides.maxPlayers ?? base.maxPlayers)),
+    MATCH_RULE_BOUNDS.MAX_PLAYERS,
   );
-  const durationSeconds = Math.max(
+  const durationSeconds = clampInt(
+    overrides.durationSeconds,
+    base.durationSeconds,
     MATCH_RULE_BOUNDS.MIN_DURATION_SECONDS,
-    Math.min(
-      MATCH_RULE_BOUNDS.MAX_DURATION_SECONDS,
-      Math.trunc(overrides.durationSeconds ?? base.durationSeconds),
-    ),
+    MATCH_RULE_BOUNDS.MAX_DURATION_SECONDS,
   );
-  const countdownSeconds = Math.max(
+  const countdownSeconds = clampInt(
+    overrides.countdownSeconds,
+    base.countdownSeconds,
     MATCH_RULE_BOUNDS.MIN_COUNTDOWN_SECONDS,
-    Math.min(
-      MATCH_RULE_BOUNDS.MAX_COUNTDOWN_SECONDS,
-      Math.trunc(overrides.countdownSeconds ?? base.countdownSeconds),
-    ),
+    MATCH_RULE_BOUNDS.MAX_COUNTDOWN_SECONDS,
   );
-  const finalizationGraceSeconds = Math.max(
+  const finalizationGraceSeconds = clampInt(
+    overrides.finalizationGraceSeconds,
+    base.finalizationGraceSeconds,
     MATCH_RULE_BOUNDS.MIN_FINALIZATION_GRACE_SECONDS,
-    Math.min(
-      MATCH_RULE_BOUNDS.MAX_FINALIZATION_GRACE_SECONDS,
-      Math.trunc(overrides.finalizationGraceSeconds ?? base.finalizationGraceSeconds),
-    ),
+    MATCH_RULE_BOUNDS.MAX_FINALIZATION_GRACE_SECONDS,
   );
   const problemSlots =
     overrides.problemSlots &&
@@ -130,6 +165,34 @@ export function resolveMatchRules(
     overrides.requiredProblemLanguages && overrides.requiredProblemLanguages.length > 0
       ? overrides.requiredProblemLanguages.filter((lang) => allowedLanguages.includes(lang))
       : [...allowedLanguages];
+  const scoring: MatchScoringRules = {
+    pointsByDifficulty: {
+      easy: clampInt(
+        overrides.scoring?.pointsByDifficulty?.easy,
+        base.scoring.pointsByDifficulty.easy,
+        1,
+        10_000,
+      ),
+      medium: clampInt(
+        overrides.scoring?.pointsByDifficulty?.medium,
+        base.scoring.pointsByDifficulty.medium,
+        1,
+        10_000,
+      ),
+      hard: clampInt(
+        overrides.scoring?.pointsByDifficulty?.hard,
+        base.scoring.pointsByDifficulty.hard,
+        1,
+        10_000,
+      ),
+    },
+    wrongSubmissionPenaltySeconds: clampInt(
+      overrides.scoring?.wrongSubmissionPenaltySeconds,
+      base.scoring.wrongSubmissionPenaltySeconds,
+      0,
+      3_600,
+    ),
+  };
 
   return {
     mode,
@@ -143,6 +206,7 @@ export function resolveMatchRules(
     requiredProblemLanguages,
     allProblemsAccessibleOnStart:
       overrides.allProblemsAccessibleOnStart ?? base.allProblemsAccessibleOnStart,
+    scoring,
   };
 }
 
@@ -200,6 +264,8 @@ export function deriveReconciledMatchStatus(
     countdownEndsAt: Date;
     endsAt: Date;
     finalizationGraceEndsAt: Date;
+    finalizingAt?: Date | null;
+    finalizationGraceSeconds?: number;
   },
   pendingPreDeadlineSubmissions: number,
   now: Date,
@@ -215,15 +281,29 @@ export function deriveReconciledMatchStatus(
   const countdownEndMs = match.countdownEndsAt.getTime();
   const endMs = match.endsAt.getTime();
   const graceEndMs = match.finalizationGraceEndsAt.getTime();
+  const graceWindowMs =
+    typeof match.finalizationGraceSeconds === "number" &&
+    Number.isFinite(match.finalizationGraceSeconds)
+      ? Math.max(
+          MATCH_RULE_BOUNDS.MIN_FINALIZATION_GRACE_SECONDS,
+          Math.min(
+            MATCH_RULE_BOUNDS.MAX_FINALIZATION_GRACE_SECONDS,
+            Math.trunc(match.finalizationGraceSeconds),
+          ),
+        ) * 1_000
+      : CODE_RUSH_DEFAULT_RULES.finalizationGraceSeconds * 1_000;
+  const effectiveGraceEndMs = match.finalizingAt
+    ? Math.min(graceEndMs, match.finalizingAt.getTime() + graceWindowMs)
+    : graceEndMs;
 
-  // If the match entered `finalizing` early (e.g., opponent forfeited while pre-deadline
-  // submissions were still grading), complete it as soon as pending submissions clear
-  // or the bounded grace window expires.
+  // If the match entered `finalizing` early (e.g., all_solved or opponent_forfeited while
+  // pre-deadline submissions were still grading), complete it as soon as pending submissions
+  // clear or the bounded grace window from `finalizingAt` expires.
   if (match.status === "finalizing") {
     if (pendingPreDeadlineSubmissions === 0) {
       return { nextStatus: "completed", endReason: null };
     }
-    if (nowMs >= graceEndMs) {
+    if (nowMs >= effectiveGraceEndMs) {
       return { nextStatus: "completed", endReason: "finalization_grace_expired" };
     }
     return { nextStatus: "finalizing", endReason: null };
@@ -283,12 +363,14 @@ export type MatchProblemSnapshot =
       slotIndex: number;
       label: string;
       difficulty: ProblemDifficulty;
+      pointsPossible: number;
       locked: true;
     }
   | {
       slotIndex: number;
       label: string;
       difficulty: ProblemDifficulty;
+      pointsPossible: number;
       locked: false;
       problemId: string;
       problemRevisionId: string;
@@ -304,6 +386,16 @@ export type MatchProblemSnapshot =
       publicTestCases: MatchProblemPublicTestCase[];
       hiddenTestCount: number;
     };
+
+export type MatchStandingsSnapshot = {
+  matchId: string;
+  version: number;
+  status: MatchStatus;
+  isFinal: boolean;
+  computedAt: string;
+  maxPossibleScore: number;
+  entries: MatchStandingEntry[];
+};
 
 export type MatchSnapshot = {
   id: string;
@@ -326,6 +418,7 @@ export type MatchSnapshot = {
   pendingGradingCount: number;
   participants: MatchParticipantSnapshot[];
   problems: MatchProblemSnapshot[];
+  standings: MatchStandingsSnapshot;
   viewer: {
     userId: string;
     isHost: boolean;

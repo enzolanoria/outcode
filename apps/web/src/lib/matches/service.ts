@@ -8,6 +8,13 @@ import {
   type PgMatchNotification,
   type PgRoomNotification,
 } from "@outcode/realtime-contracts";
+import {
+  computeCodeRushStandings,
+  persistedFinalStandingsSchema,
+  resolveMatchScoringRules,
+  type PersistedFinalStandings,
+  type ScoringDifficulty,
+} from "@outcode/realtime-contracts/scoring";
 import type { Match, Prisma, PrismaClient } from "@/generated/prisma/client";
 import {
   EXECUTION_LANGUAGES,
@@ -29,6 +36,7 @@ import {
   type MatchProblemSnapshot,
   type MatchRulesConfig,
   type MatchSnapshot,
+  type MatchStandingsSnapshot,
   type MatchStatus,
 } from "../../config/matches";
 import {
@@ -151,9 +159,141 @@ function parseRulesSnapshot(
         typeof obj.allProblemsAccessibleOnStart === "boolean"
           ? obj.allProblemsAccessibleOnStart
           : undefined,
+      scoring: resolveMatchScoringRules(raw),
     });
   }
   return resolveMatchRules(fallbackMode);
+}
+
+/**
+ * Computes deterministic live standings from persisted match rows, or returns
+ * the persisted immutable `finalStandings` verbatim once the match is `completed`.
+ */
+async function resolveMatchStandings(
+  db: MatchTxClient | PrismaClient,
+  match: Match,
+  now: Date,
+): Promise<{
+  snapshot: MatchStandingsSnapshot;
+  allRemainingParticipantsSolvedAll: boolean;
+  persisted: PersistedFinalStandings;
+}> {
+  const status = match.status as MatchStatus;
+  if (status === "completed" && match.finalStandings !== null) {
+    const parsed = persistedFinalStandingsSchema.safeParse(match.finalStandings);
+    if (!parsed.success) {
+      throw new Error(
+        `Corrupted persisted finalStandings on completed match ${match.id}; refusing mutable recomputation.`,
+      );
+    }
+    return {
+      snapshot: {
+        matchId: match.id,
+        version: match.version,
+        status,
+        isFinal: true,
+        computedAt: parsed.data.computedAt,
+        maxPossibleScore: parsed.data.maxPossibleScore,
+        entries: parsed.data.entries,
+      },
+      allRemainingParticipantsSolvedAll: false,
+      persisted: parsed.data,
+    };
+  }
+
+  const scoringRules = resolveMatchScoringRules(match.rulesSnapshot);
+
+  const [participantRows, problemRows, submissionRows] = await Promise.all([
+    db.matchParticipant.findMany({
+      where: { matchId: match.id },
+      orderBy: [{ joinedOrder: "asc" }],
+      include: {
+        player: {
+          select: {
+            username: true,
+            displayName: true,
+            avatar: true,
+            avatarFile: true,
+          },
+        },
+      },
+    }),
+    db.matchProblem.findMany({
+      where: { matchId: match.id },
+      orderBy: [{ slotIndex: "asc" }],
+      select: {
+        slotIndex: true,
+        label: true,
+        difficulty: true,
+        problemId: true,
+        problemRevisionId: true,
+      },
+    }),
+    db.submission.findMany({
+      where: {
+        matchId: match.id,
+        kind: "submit",
+        status: "completed",
+        createdAt: { gte: match.countdownEndsAt, lt: match.endsAt },
+        // For legacy pre-07B completed matches lacking persisted finalStandings,
+        // still exclude any late submission that completed after match.endedAt.
+        ...(status === "completed" && match.endedAt ? { completedAt: { lte: match.endedAt } } : {}),
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: {
+        id: true,
+        userId: true,
+        matchId: true,
+        problemId: true,
+        problemRevisionId: true,
+        kind: true,
+        status: true,
+        verdict: true,
+        createdAt: true,
+        evaluationConfig: true,
+      },
+    }),
+  ]);
+
+  const computed = computeCodeRushStandings({
+    matchId: match.id,
+    countdownEndsAt: match.countdownEndsAt,
+    endsAt: match.endsAt,
+    scoringRules,
+    participants: participantRows.map((p) => ({
+      userId: p.userId,
+      username: p.player.username,
+      displayName: p.player.displayName,
+      avatar: p.player.avatar,
+      hasCustomAvatar: p.player.avatar === "custom" && Boolean(p.player.avatarFile),
+      isHost: p.isHost,
+      joinedOrder: p.joinedOrder,
+      status: p.status as MatchParticipantStatus,
+    })),
+    problems: problemRows.map((prob) => ({
+      slotIndex: prob.slotIndex,
+      label: prob.label,
+      difficulty: prob.difficulty as ScoringDifficulty,
+      problemId: prob.problemId,
+      problemRevisionId: prob.problemRevisionId,
+    })),
+    submissions: submissionRows,
+    computedAt: now,
+  });
+
+  return {
+    snapshot: {
+      matchId: match.id,
+      version: match.version,
+      status,
+      isFinal: status === "completed",
+      computedAt: computed.persisted.computedAt,
+      maxPossibleScore: computed.maxPossibleScore,
+      entries: computed.entries,
+    },
+    allRemainingParticipantsSolvedAll: computed.allRemainingParticipantsSolvedAll,
+    persisted: computed.persisted,
+  };
 }
 
 async function countPendingPreDeadlineSubmissions(
@@ -212,12 +352,17 @@ export async function reconcileMatchLifecycleInTx(
       ? await countPendingPreDeadlineSubmissions(tx, row.id, row.endsAt)
       : 0;
 
+  const mode = (isCompetitiveModeSupported(row.mode) ? row.mode : "rush") as CompetitiveGameMode;
+  const rules = parseRulesSnapshot(row.rulesSnapshot, mode);
+
   const { nextStatus, endReason } = deriveReconciledMatchStatus(
     {
       status: currentStatus,
       countdownEndsAt: row.countdownEndsAt,
       endsAt: row.endsAt,
       finalizationGraceEndsAt: row.finalizationGraceEndsAt,
+      finalizingAt: row.finalizingAt,
+      finalizationGraceSeconds: rules.finalizationGraceSeconds,
     },
     pendingGradingCount,
     now,
@@ -238,6 +383,12 @@ export async function reconcileMatchLifecycleInTx(
   const resolvedEndReason =
     endReason ?? (nextStatus === "completed" ? (row.endReason ?? "time_expired") : undefined);
 
+  let finalStandingsPayload: Prisma.InputJsonValue | undefined;
+  if (nextStatus === "completed" && !row.finalStandings) {
+    const computed = await resolveMatchStandings(tx, row, now);
+    finalStandingsPayload = computed.persisted as unknown as Prisma.InputJsonValue;
+  }
+
   const updated = await tx.match.update({
     where: { id: row.id },
     data: {
@@ -246,6 +397,7 @@ export async function reconcileMatchLifecycleInTx(
       finalizingAt,
       endedAt,
       ...(resolvedEndReason ? { endReason: resolvedEndReason } : {}),
+      ...(finalStandingsPayload ? { finalStandings: finalStandingsPayload } : {}),
     },
   });
 
@@ -366,11 +518,14 @@ async function buildMatchSnapshot(
   }
 
   const problems: MatchProblemSnapshot[] = problemRows.map((row) => {
+    const difficulty = row.difficulty as ProblemDifficulty;
+    const pointsPossible = rules.scoring.pointsByDifficulty[difficulty];
     if (problemsLocked) {
       return {
         slotIndex: row.slotIndex,
         label: row.label,
-        difficulty: row.difficulty as ProblemDifficulty,
+        difficulty,
+        pointsPossible,
         locked: true,
       };
     }
@@ -385,7 +540,8 @@ async function buildMatchSnapshot(
     return {
       slotIndex: row.slotIndex,
       label: row.label,
-      difficulty: row.difficulty as ProblemDifficulty,
+      difficulty,
+      pointsPossible,
       locked: false,
       problemId: row.problemId,
       problemRevisionId: row.problemRevisionId,
@@ -406,6 +562,8 @@ async function buildMatchSnapshot(
       hiddenTestCount: hiddenCountByRevision.get(row.problemRevisionId) ?? 0,
     };
   });
+
+  const standingsResult = await resolveMatchStandings(db, match, now);
 
   const nowMs = now.getTime();
   const remainingCountdownMs =
@@ -438,6 +596,7 @@ async function buildMatchSnapshot(
     pendingGradingCount,
     participants,
     problems,
+    standings: standingsResult.snapshot,
     viewer: {
       userId: viewerUserId,
       isHost: viewerParticipant?.isHost ?? false,
@@ -823,6 +982,27 @@ export async function getAuthorizedMatchSnapshot(
       now,
     ),
   };
+}
+
+export type GetMatchStandingsResult =
+  | { status: "ok"; standings: MatchStandingsSnapshot }
+  | { status: "invalid"; error: string }
+  | { status: "not_found" }
+  | { status: "forbidden" };
+
+/**
+ * Returns authorized live or immutable final standings for an immutable match participant.
+ * Never exposes opponent source code, drafts, hidden tests, or private execution details.
+ */
+export async function getAuthorizedMatchStandings(
+  prisma: PrismaClient,
+  userId: string,
+  rawMatchId: string,
+  options: { now?: () => Date } = {},
+): Promise<GetMatchStandingsResult> {
+  const result = await getAuthorizedMatchSnapshot(prisma, userId, rawMatchId, options);
+  if (result.status !== "ok") return result;
+  return { status: "ok", standings: result.match.standings };
 }
 
 export type CancelMatchResult =
@@ -1404,6 +1584,7 @@ export async function syncRoomMatchOnLeaveInTx(
       return { matchCancelled: false, matchStillNonTerminal: true };
     }
 
+    const finalComputed = await resolveMatchStandings(tx, reconciled.match, now);
     const completed = await tx.match.update({
       where: { id: active.id },
       data: {
@@ -1411,6 +1592,7 @@ export async function syncRoomMatchOnLeaveInTx(
         finalizingAt: reconciled.match.finalizingAt ?? now,
         endedAt: now,
         endReason: "opponent_forfeited",
+        finalStandings: finalComputed.persisted as unknown as Prisma.InputJsonValue,
         version: { increment: 1 },
       },
     });
@@ -1426,6 +1608,66 @@ export async function syncRoomMatchOnLeaveInTx(
       now,
     );
     return { matchCancelled: false, matchStillNonTerminal: false };
+  }
+
+  // In 3+ player matches, forfeiting an unsolved player can leave all remaining active
+  // participants with every assigned problem solved -> trigger early completion cleanly!
+  if (currentStatus === "active") {
+    const liveStandings = await resolveMatchStandings(tx, reconciled.match, now);
+    if (liveStandings.allRemainingParticipantsSolvedAll) {
+      const pendingGrading = await countPendingPreDeadlineSubmissions(
+        tx,
+        active.id,
+        reconciled.match.endsAt,
+      );
+      if (pendingGrading > 0) {
+        const finalizing = await tx.match.update({
+          where: { id: active.id },
+          data: {
+            status: "finalizing",
+            finalizingAt: reconciled.match.finalizingAt ?? now,
+            endReason: "all_solved",
+            version: { increment: 1 },
+          },
+        });
+        await emitMatchNotification(
+          tx,
+          {
+            matchId: finalizing.id,
+            roomCode,
+            version: finalizing.version,
+            status: "finalizing",
+            type: "match_finalizing",
+          },
+          now,
+        );
+        return { matchCancelled: false, matchStillNonTerminal: true };
+      }
+
+      const completed = await tx.match.update({
+        where: { id: active.id },
+        data: {
+          status: "completed",
+          finalizingAt: reconciled.match.finalizingAt ?? now,
+          endedAt: now,
+          endReason: "all_solved",
+          finalStandings: liveStandings.persisted as unknown as Prisma.InputJsonValue,
+          version: { increment: 1 },
+        },
+      });
+      await emitMatchNotification(
+        tx,
+        {
+          matchId: completed.id,
+          roomCode,
+          version: completed.version,
+          status: "completed",
+          type: "match_completed",
+        },
+        now,
+      );
+      return { matchCancelled: false, matchStillNonTerminal: false };
+    }
   }
 
   const updated = await tx.match.update({

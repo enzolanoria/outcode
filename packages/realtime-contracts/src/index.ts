@@ -84,6 +84,7 @@ export const MATCH_EVENT_TYPES = [
   "match_cancelled",
   "match_failed",
   "participant_forfeited",
+  "standings_updated",
 ] as const;
 export type MatchEventType = (typeof MATCH_EVENT_TYPES)[number];
 

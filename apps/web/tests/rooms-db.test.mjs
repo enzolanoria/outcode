@@ -106,6 +106,7 @@ test(
         "20261224203000_phase_06a_execution_domain",
         "20261224230000_phase_06c_curriculum_library",
         "20261225100000_phase_07a_match_foundation",
+        "20261225140000_phase_07b_match_scoring",
       ]) {
         await connection.query(
           await readFile(

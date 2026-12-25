@@ -547,6 +547,7 @@ model Match {
   finalizingAt            DateTime?
   endedAt                 DateTime?
   endReason               String?
+  finalStandings          Json?
   createdAt               DateTime    @default(now())
   updatedAt               DateTime    @updatedAt
 
