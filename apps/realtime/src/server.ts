@@ -5,6 +5,7 @@ import { Server, type Socket } from "socket.io";
 import {
   clockSyncRequestSchema,
   type ClientToServerEvents,
+  type PgMatchNotification,
   type PgRoomNotification,
   type PgSessionNotification,
   type PgSubmissionNotification,
@@ -326,11 +327,24 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
     });
   }
 
+  function handleMatchNotification(notif: PgMatchNotification) {
+    // Emit strictly to the authorized room channel — never to outsiders or other rooms.
+    io.to(socketRoomKey(notif.roomCode)).emit("match:changed", {
+      matchId: notif.matchId,
+      roomCode: notif.roomCode,
+      version: notif.version,
+      status: notif.status,
+      type: notif.type,
+      emittedAtMs: notif.emittedAtMs,
+    });
+  }
+
   const pgBridge = createPgNotificationBridge({
     databaseUrl: config.databaseUrl,
     onRoomNotification: handleRoomNotification,
     onSessionNotification: handleSessionNotification,
     onSubmissionNotification: handleSubmissionNotification,
+    onMatchNotification: handleMatchNotification,
     onHealthChange(healthy) {
       io.emit("room:bridge_status", { healthy });
       if (healthy) {

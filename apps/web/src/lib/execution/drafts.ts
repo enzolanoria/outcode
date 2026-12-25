@@ -36,19 +36,118 @@ function toDraftSnapshot(
 
 /**
  * Practice drafts (`matchId === null`) are always authorized for authenticated players.
- * Match-scoped drafts require active membership in an open, non-expired staged room matching
- * `matchId` so players cannot read or write drafts in matches they do not belong to.
+ * Competitive match drafts require active participation, post-countdown timing, an assigned
+ * match problem, and (for writes/deletes) `now < endsAt`. Staged Phase 04C room fallback is
+ * only permitted when `matchId` is not a competitive `Match` and the room has no non-terminal match.
  */
 async function authorizeDraftScope(
   tx: Prisma.TransactionClient | PrismaClient,
   userId: string,
   matchId: string | null,
-): Promise<{ allowed: true; scopeKey: string } | { allowed: false }> {
+  problemSlug: string | undefined,
+  access: "read" | "write",
+): Promise<
+  | { allowed: true; scopeKey: string; matchAllowedLanguages: ExecutionLanguage[] | null }
+  | { allowed: false }
+> {
   if (matchId === null) {
-    return { allowed: true, scopeKey: buildDraftScopeKey(null) };
+    return {
+      allowed: true,
+      scopeKey: buildDraftScopeKey(null),
+      matchAllowedLanguages: null,
+    };
   }
 
-  const now = new Date();
+  const clockRows = await tx.$queryRaw<
+    Array<{ nowMs: number }>
+  >`SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::double precision AS "nowMs"`;
+  const rawNowMs = clockRows[0]?.nowMs;
+  const now =
+    typeof rawNowMs === "number" && Number.isFinite(rawNowMs)
+      ? new Date(Math.trunc(rawNowMs))
+      : new Date();
+
+  // If `matchId` references a Phase 07A competitive Match, enforce strict match scope rules
+  // and NEVER fall through to the Phase 04C staged-room fallback.
+  const competitiveMatch = await tx.match.findUnique({
+    where: { id: matchId },
+    select: {
+      id: true,
+      status: true,
+      countdownEndsAt: true,
+      endsAt: true,
+      finalizationGraceEndsAt: true,
+      rulesSnapshot: true,
+    },
+  });
+
+  if (competitiveMatch) {
+    // Strict countdown confidentiality: never reveal or allow match drafts before countdownEndsAt.
+    if (now.getTime() < competitiveMatch.countdownEndsAt.getTime()) {
+      return { allowed: false };
+    }
+
+    const allowedStatuses =
+      access === "write" ? ["countdown", "active"] : ["countdown", "active", "finalizing"];
+    if (!allowedStatuses.includes(competitiveMatch.status)) {
+      return { allowed: false };
+    }
+
+    if (access === "write" && now.getTime() >= competitiveMatch.endsAt.getTime()) {
+      return { allowed: false };
+    }
+    if (access === "read" && now.getTime() >= competitiveMatch.finalizationGraceEndsAt.getTime()) {
+      return { allowed: false };
+    }
+
+    const participant = await tx.matchParticipant.findUnique({
+      where: { matchId_userId: { matchId: competitiveMatch.id, userId } },
+      select: { status: true },
+    });
+    if (!participant || participant.status !== "active") {
+      return { allowed: false };
+    }
+
+    if (problemSlug) {
+      const assigned = await tx.matchProblem.findFirst({
+        where: {
+          matchId: competitiveMatch.id,
+          problem: { slug: problemSlug },
+        },
+        select: { id: true },
+      });
+      if (!assigned) {
+        return { allowed: false };
+      }
+    }
+
+    let matchAllowedLanguages: ExecutionLanguage[] | null = null;
+    if (
+      competitiveMatch.rulesSnapshot &&
+      typeof competitiveMatch.rulesSnapshot === "object" &&
+      !Array.isArray(competitiveMatch.rulesSnapshot)
+    ) {
+      const rawAllowed = (competitiveMatch.rulesSnapshot as Record<string, unknown>)
+        .allowedLanguages;
+      if (Array.isArray(rawAllowed)) {
+        const filtered = rawAllowed.filter((lang): lang is ExecutionLanguage =>
+          (EXECUTION_LANGUAGES as readonly string[]).includes(String(lang)),
+        );
+        if (filtered.length > 0) {
+          matchAllowedLanguages = filtered;
+        }
+      }
+    }
+
+    return {
+      allowed: true,
+      scopeKey: buildDraftScopeKey(matchId),
+      matchAllowedLanguages,
+    };
+  }
+
+  // Fallback for Phase 04C staged rooms ONLY when the room has no non-terminal competitive match.
+  // Prevents bypassing competitive match problem/countdown restrictions via `matchId = room.id`.
   const membership = await tx.roomMember.findFirst({
     where: {
       roomId: matchId,
@@ -57,6 +156,11 @@ async function authorizeDraftScope(
       room: {
         status: "in_progress",
         expiresAt: { gt: now },
+        matches: {
+          none: {
+            status: { in: ["countdown", "active", "finalizing"] },
+          },
+        },
       },
     },
     select: { id: true },
@@ -66,7 +170,11 @@ async function authorizeDraftScope(
     return { allowed: false };
   }
 
-  return { allowed: true, scopeKey: buildDraftScopeKey(matchId) };
+  return {
+    allowed: true,
+    scopeKey: buildDraftScopeKey(matchId),
+    matchAllowedLanguages: null,
+  };
 }
 
 export type ListDraftsResult =
@@ -80,7 +188,7 @@ export async function listAuthorizedDrafts(
   query: GetDraftsQueryInput,
 ): Promise<ListDraftsResult> {
   const matchId = query.matchId ?? null;
-  const scope = await authorizeDraftScope(prisma, userId, matchId);
+  const scope = await authorizeDraftScope(prisma, userId, matchId, query.problemSlug, "read");
   if (!scope.allowed) {
     return { status: "forbidden_scope" };
   }
@@ -144,7 +252,7 @@ export async function saveAuthorizedDraft(
     // Serialize concurrent saves per player to prevent insert/upsert races and lost updates.
     await tx.$queryRaw`SELECT "id" FROM "user" WHERE "id" = ${userId} FOR NO KEY UPDATE`;
 
-    const scope = await authorizeDraftScope(tx, userId, matchId);
+    const scope = await authorizeDraftScope(tx, userId, matchId, input.problemSlug, "write");
     if (!scope.allowed) {
       return { status: "forbidden_scope" as const };
     }
@@ -168,7 +276,10 @@ export async function saveAuthorizedDraft(
     const supported = problem.supportedLanguages.filter((lang): lang is ExecutionLanguage =>
       (EXECUTION_LANGUAGES as readonly string[]).includes(lang),
     );
-    const allowedLanguages = supported.length > 0 ? supported : [...EXECUTION_LANGUAGES];
+    const problemLanguages = supported.length > 0 ? supported : [...EXECUTION_LANGUAGES];
+    const allowedLanguages = scope.matchAllowedLanguages
+      ? problemLanguages.filter((lang) => scope.matchAllowedLanguages?.includes(lang))
+      : problemLanguages;
     if (!allowedLanguages.includes(input.language)) {
       return { status: "unsupported_language" as const, supportedLanguages: allowedLanguages };
     }
@@ -274,7 +385,7 @@ export async function deleteAuthorizedDraft(
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "user" WHERE "id" = ${userId} FOR NO KEY UPDATE`;
 
-    const scope = await authorizeDraftScope(tx, userId, matchId);
+    const scope = await authorizeDraftScope(tx, userId, matchId, input.problemSlug, "write");
     if (!scope.allowed) {
       return { status: "forbidden_scope" as const };
     }

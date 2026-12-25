@@ -452,6 +452,9 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
           case "not_waiting":
             await syncLatestSnapshot(seq, "Room status changed. Lobby refreshed.");
             return;
+          case "match_in_progress":
+            await syncLatestSnapshot(seq, "A competitive match is already active in this room.");
+            return;
           case "closed":
           case "kicked":
           case "not_member":
@@ -484,6 +487,12 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
           case "not_in_progress":
             await syncLatestSnapshot(seq, "The room is already back in the waiting lobby.");
             return;
+          case "match_in_progress":
+            await syncLatestSnapshot(
+              seq,
+              "Finish or cancel the active competitive match before returning to the lobby.",
+            );
+            return;
           case "closed":
           case "kicked":
           case "not_member":
@@ -514,6 +523,12 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
             return;
           case "forbidden":
             await syncLatestSnapshot(seq, "Only the current host can close this room.");
+            return;
+          case "match_in_progress":
+            await syncLatestSnapshot(
+              seq,
+              "An active or finalizing competitive match cannot be closed by the host.",
+            );
             return;
           case "kicked":
           case "not_member":

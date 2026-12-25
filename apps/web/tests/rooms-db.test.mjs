@@ -100,24 +100,20 @@ test(
                 ('dave', 'dave', 'Dave', 'robot', 'typescript', CURRENT_TIMESTAMP)`,
       );
 
-      await connection.query(
-        await readFile(
-          new URL(
-            "../prisma/migrations/20261224120000_multiplayer_rooms/migration.sql",
-            import.meta.url,
+      for (const migration of [
+        "20261224120000_multiplayer_rooms",
+        "20261224160000_room_version",
+        "20261224203000_phase_06a_execution_domain",
+        "20261224230000_phase_06c_curriculum_library",
+        "20261225100000_phase_07a_match_foundation",
+      ]) {
+        await connection.query(
+          await readFile(
+            new URL("../prisma/migrations/" + migration + "/migration.sql", import.meta.url),
+            "utf8",
           ),
-          "utf8",
-        ),
-      );
-      await connection.query(
-        await readFile(
-          new URL(
-            "../prisma/migrations/20261224160000_room_version/migration.sql",
-            import.meta.url,
-          ),
-          "utf8",
-        ),
-      );
+        );
+      }
 
       prisma = new PrismaClient({
         adapter: new PrismaPg(

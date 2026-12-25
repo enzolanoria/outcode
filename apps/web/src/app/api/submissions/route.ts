@@ -76,6 +76,16 @@ export async function POST(request: Request) {
       return jsonResponse({ status: "execution_disabled", error: result.message }, 503);
     case "not_found":
       return jsonResponse({ status: "not_found", error: "Problem not found." }, 404);
+    case "match_not_found":
+      return jsonResponse({ status: "match_not_found", error: result.message }, 404);
+    case "match_forbidden":
+      return jsonResponse({ status: "match_forbidden", error: result.message }, 403);
+    case "match_not_active":
+    case "match_deadline_passed":
+    case "match_ended":
+      return jsonResponse({ status: result.status, error: result.message }, 409);
+    case "problem_not_in_match":
+      return jsonResponse({ status: "problem_not_in_match", error: result.message }, 400);
     case "unsupported_language":
       return jsonResponse(
         {

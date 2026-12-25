@@ -61,6 +61,7 @@ export const createSubmissionInputSchema = z
       .min(1, "Choose a valid problem.")
       .max(80, "Problem identifier is too long.")
       .regex(slugRegex, "Invalid problem identifier."),
+    matchId: z.string().uuid("Invalid match identifier.").nullable().optional(),
     language: z.enum(EXECUTION_LANGUAGES),
     kind: z.enum(["run", "submit"]),
     sourceCode: z
