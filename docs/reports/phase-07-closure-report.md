@@ -1,8 +1,8 @@
 # Phase 07 Closure Report — Competitive Match Engine & Code Rush (`v0.7.0`)
 
-**Date:** 2026-12-25  
-**Branch:** `feat/competitive-match-engine` (branched from stable `main` at `7f2eeeb` / `v0.6.0`)  
-**Scope:** Phases 07A (Match Foundation), 07B (Competitive Scoring & Immutable Results), 07C (Match Arena & Gameplay Experience), and 07D (Competitive Problem Expansion, Live Reliability Verification, Gameplay Polish, Competitive Integrity Review & Release Readiness).
+- **Date:** 2026-12-25
+- **Branch:** `feat/competitive-match-engine` (branched from stable `main` at `7f2eeeb` / `v0.6.0`)
+- **Scope:** Phases 07A (Match Foundation), 07B (Competitive Scoring & Immutable Results), 07C (Match Arena & Gameplay Experience), and 07D (Competitive Problem Expansion, Live Reliability Verification, Gameplay Polish, Competitive Integrity Review & Release Readiness).
 
 ---
 
