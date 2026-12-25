@@ -48,6 +48,20 @@ Phase 05 adds live Socket.IO synchronization, multi-tab player presence, server-
 
 Live gameplay and code execution remain planned for Phase 06 and beyond.
 
+## Phase 06A–06E — Problem domain, execution worker, Monaco workbench, durable drafts, visual debugging, and isolated local Piston sandbox
+
+Phase 06A adds the strictly additive PostgreSQL schema for versioned coding problems, immutable revisions, public/hidden test cases, scoped drafts, idempotent submissions, lease-fenced execution jobs, and integrity events (`20261224203000_phase_06a_execution_domain`), along with curated starter problems, an idempotent `pnpm db:seed` command, and a server-only `ExecutionEngine` adapter interface.
+
+Phase 06B adds the standalone lightweight `@outcode/worker` package (`apps/worker`, started via `pnpm dev:worker` / `pnpm start:worker`) implementing a PostgreSQL-backed durable execution queue (`FOR UPDATE SKIP LOCKED`, unique lease fencing, heartbeat renewal, bounded retries, dead-letter recovery, graceful shutdown, and bounded retention cleanup), authenticated submission APIs (`POST /api/submissions`, `GET /api/submissions`, `GET /api/submissions/[id]`) with atomic per-user concurrency, global queue backpressure, idempotency conflict detection, and SQL-level hidden-test redaction, plus authenticated user-scoped realtime submission notifications (`scope: "user"` tickets on `POST /api/realtime/token` and `user:<userId>` isolation in `@outcode/realtime`) with automatic HTTP fallback.
+
+Phase 06C–06D.1 add the authenticated `/practice` curriculum library and dedicated fullscreen `/practice/[slug]` coding workspace. Backed by strictly additive PostgreSQL curriculum tables (`20261224230000_phase_06c_curriculum_library`), the library organizes **105** reference-solver-verified original problems (**768** active test cases) across five learning tracks — upcoming **CC100 Web Fundamentals** (Web Playground planned), **CC101 Programming Fundamentals** (**73** problems across the exact 8-lesson BatStateU CodeChum C++ sequence: `8/9/6/5/9/12/12/12`, defaulting to C++), **CC102 Advanced Computer Programming** (12 primary, supporting C++ and Python preparation), **CC103 Data Structures and Algorithms** (16, incorporating the 4 foundational problems), and **Explore** (4 primary plus cross-track placements) — with a compact contextual Lesson/Topic filter toolbar, collapsible curriculum overview and progress indicators, optional prerequisite recommendations without content locks, search/filtering, and honest distinction between genuine `Solved` and mock `Simulated pass` statuses. Selecting a problem opens a dedicated `100dvh` fullscreen coding workspace (omitting global site navigation, requesting native browser fullscreen on user click with automatic `100dvh` fallback and an `autoFullscreen` preference toggle) featuring a compact header, resizable 35%/65% split, collapsible Description and Results panels, a dedicated Objectives tab, consolidated Settings menu, separate Editor Focus Mode, and lazy-loaded selective Monaco Editor bundles (`cpp`, `python`, `javascript`) in Cherry Protocol dark/light themes. See [Curriculum Practice Library](docs/curriculum.md) for curriculum details and problem taxonomy.
+
+Phase 06D adds durable local + PostgreSQL code drafts (`GET / PUT / DELETE /api/drafts` reusing the existing `CodeDraft` schema with zero new migrations), debounced autosaving, `Ctrl/Cmd+S` manual save, refresh and offline recovery, automatic reconnection sync, optimistic `revision` concurrency checks with non-destructive multi-tab conflict resolution, accessible save-state indicators, shared-browser local-draft privacy cleanup on account switch and sign-out, safe reset and match-scope authorization, Monaco inline diagnostic markers with clickable error jumps for GCC/C++, Python, and JavaScript, line-by-line expected-vs-actual output diffs with whitespace visualization for public test cases, and read-only immutable submitted code snapshots with copy and confirmed load-into-editor support.
+
+Phase 06E adds an opt-in, zero-cost isolated local Linux VM execution sandbox (`infra/sandbox/`) built on pinned `ubuntu:24.04@sha256:541f4bc68...`, official `ioi/isolate v2.7` (cgroup v2 `cg-oom-killed:1`), locked Piston (`de2b365a`), security-maintained runtimes (`g++ 13.3.0`, `python3 3.12.3`, `Node.js 24.24.0` LTS), an `internal: true` Docker network, and a non-root `read_only: true` timing-safe Bearer auth proxy (`128 MiB` cap, concurrency `1`), integrated via `apps/worker/src/engines/piston.ts`. Local non-destructive security acceptance (`12 / 12` probes) and full curriculum execution (`311 / 311` problem-language pairs, `2,276 / 2,276` active test-case executions, `311 / 311` starter templates) passed on `outcode_test`. See [Sandbox README](infra/sandbox/README.md) and [Phase 06E Closure Report](docs/reports/phase-06e-closure-report.md).
+
+Real code execution remains **disabled by default** (`EXECUTION_ENGINE=disabled`, `EXECUTION_PUBLIC_ENABLED=false`), and public execution stays strictly disabled until a dedicated remote production host passes a separate production security review.
+
 ## Local development
 
 Use Node.js 22.13+ within the 22.x release line or Node.js 24+, pnpm 11.25.0 and Docker with Compose. From this directory, install the dependencies and copy the environment template.
@@ -85,21 +99,24 @@ When updating an existing Phase 02 database, run `pnpm install` and `pnpm db:mig
 
 If pnpm is unavailable, use `npx pnpm@11.25.0` in its place. In Windows PowerShell, use `npx.cmd` if script execution is restricted.
 
-| Root command          | Purpose                                                          |
-| --------------------- | ---------------------------------------------------------------- |
-| `pnpm dev`            | Build contracts and start Next.js + realtime server in parallel  |
-| `pnpm dev:web`        | Start Next.js web app only in development                        |
-| `pnpm dev:realtime`   | Start standalone Socket.IO realtime server only in development   |
-| `pnpm lint`           | Run ESLint with zero warnings allowed across web and realtime    |
-| `pnpm typecheck`      | Run strict TypeScript checks across contracts, realtime, and web |
-| `pnpm format`         | Format source and documentation with Prettier                    |
-| `pnpm format:check`   | Check formatting without writing files                           |
-| `pnpm build`          | Build contracts, realtime server, and Next.js production bundle  |
-| `pnpm start`          | Start both production Next.js and realtime servers in parallel   |
-| `pnpm start:web`      | Serve the production Next.js web build only                      |
-| `pnpm start:realtime` | Serve the compiled production realtime server only               |
-| `pnpm db:generate`    | Generate the Prisma client                                       |
-| `pnpm db:migrate`     | Apply checked-in database migrations                             |
+| Root command          | Purpose                                                            |
+| --------------------- | ------------------------------------------------------------------ |
+| `pnpm dev`            | Build contracts and start Next.js + realtime server in parallel    |
+| `pnpm dev:web`        | Start Next.js web app only in development                          |
+| `pnpm dev:realtime`   | Start standalone Socket.IO realtime server only in development     |
+| `pnpm dev:worker`     | Start standalone execution worker only in development              |
+| `pnpm lint`           | Run ESLint with zero warnings allowed across web, realtime, worker |
+| `pnpm typecheck`      | Run strict TypeScript checks across all workspace packages         |
+| `pnpm format`         | Format source and documentation with Prettier                      |
+| `pnpm format:check`   | Check formatting without writing files                             |
+| `pnpm build`          | Build contracts, realtime server, worker, and Next.js bundle       |
+| `pnpm start`          | Start both production Next.js and realtime servers in parallel     |
+| `pnpm start:web`      | Serve the production Next.js web build only                        |
+| `pnpm start:realtime` | Serve the compiled production realtime server only                 |
+| `pnpm start:worker`   | Run the compiled production execution worker only                  |
+| `pnpm db:generate`    | Generate the Prisma client                                         |
+| `pnpm db:migrate`     | Apply checked-in database migrations                               |
+| `pnpm db:seed`        | Idempotently seed curated Phase 06 starter problems                |
 
 ## Stack and structure
 
@@ -109,6 +126,8 @@ Next.js App Router, React, strict TypeScript, Tailwind CSS, Motion for React, Lu
 | ----------------------------- | ------------------------------------------------------------------ |
 | `packages/realtime-contracts` | Shared Zod schemas, event maps, clock sync, and HMAC ticket utils  |
 | `apps/realtime`               | Standalone Socket.IO server, PG LISTEN/NOTIFY bridge, and presence |
+| `apps/worker`                 | Standalone durable execution queue worker, evaluator, and cleanup  |
+| `infra/sandbox`               | Opt-in dedicated Linux VM Piston + isolate v2.7 sandbox blueprint  |
 | `apps/web/public/branding`    | PNG logo, SVG marks and favicon                                    |
 | `apps/web/src/app`            | Page composition, layout, metadata, API routes, and Server Actions |
 | `apps/web/src/components`     | Shared UI, layout, landing, account, and multiplayer room views    |

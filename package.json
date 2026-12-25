@@ -9,16 +9,19 @@
     "dev": "pnpm --filter @outcode/realtime-contracts build && pnpm --parallel --filter @outcode/web --filter @outcode/realtime dev",
     "dev:web": "pnpm --filter @outcode/web dev",
     "dev:realtime": "pnpm --filter @outcode/realtime dev",
-    "build": "pnpm --filter @outcode/realtime-contracts build && pnpm --filter @outcode/realtime build && pnpm --filter @outcode/web build",
+    "dev:worker": "pnpm --filter @outcode/worker dev",
+    "build": "pnpm --filter @outcode/realtime-contracts build && pnpm --filter @outcode/realtime build && pnpm --filter @outcode/worker build && pnpm --filter @outcode/web build",
     "start": "pnpm --parallel --filter @outcode/web --filter @outcode/realtime start",
     "start:web": "pnpm --filter @outcode/web start",
     "start:realtime": "pnpm --filter @outcode/realtime start",
-    "lint": "pnpm --filter @outcode/web lint && pnpm --filter @outcode/realtime lint",
-    "typecheck": "pnpm --filter @outcode/realtime-contracts typecheck && pnpm --filter @outcode/realtime typecheck && pnpm --filter @outcode/web typecheck",
+    "start:worker": "pnpm --filter @outcode/worker start",
+    "lint": "pnpm --filter @outcode/web lint && pnpm --filter @outcode/realtime lint && pnpm --filter @outcode/worker lint",
+    "typecheck": "pnpm --filter @outcode/realtime-contracts typecheck && pnpm --filter @outcode/realtime typecheck && pnpm --filter @outcode/worker typecheck && pnpm --filter @outcode/web typecheck",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "db:generate": "pnpm --filter @outcode/web db:generate",
-    "db:migrate": "pnpm --filter @outcode/web db:migrate"
+    "db:migrate": "pnpm --filter @outcode/web db:migrate",
+    "db:seed": "pnpm --filter @outcode/web db:seed"
   },
   "devDependencies": {
     "prettier": "^3.6.2"

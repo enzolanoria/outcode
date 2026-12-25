@@ -2,16 +2,20 @@ import pg from "pg";
 import {
   pgRoomNotificationSchema,
   pgSessionNotificationSchema,
+  pgSubmissionNotificationSchema,
   REALTIME_PG_CHANNEL,
   REALTIME_SESSION_PG_CHANNEL,
+  REALTIME_SUBMISSION_PG_CHANNEL,
   type PgRoomNotification,
   type PgSessionNotification,
+  type PgSubmissionNotification,
 } from "@outcode/realtime-contracts";
 
 export type PgBridgeOptions = {
   databaseUrl: string;
   onRoomNotification: (notification: PgRoomNotification) => void;
   onSessionNotification: (notification: PgSessionNotification) => void;
+  onSubmissionNotification?: (notification: PgSubmissionNotification) => void;
   onHealthChange: (healthy: boolean) => void;
   clientFactory?: (connectionString: string) => pg.Client;
   reconnectBaseMs?: number;
@@ -85,6 +89,14 @@ export function createPgNotificationBridge(options: PgBridgeOptions) {
       if (parsed.success) {
         options.onSessionNotification(parsed.data);
       }
+      return;
+    }
+
+    if (message.channel === REALTIME_SUBMISSION_PG_CHANNEL) {
+      const parsed = pgSubmissionNotificationSchema.safeParse(parsedJson);
+      if (parsed.success) {
+        options.onSubmissionNotification?.(parsed.data);
+      }
     }
   }
 
@@ -122,6 +134,7 @@ export function createPgNotificationBridge(options: PgBridgeOptions) {
       }
       await nextClient.query(`LISTEN ${REALTIME_PG_CHANNEL}`);
       await nextClient.query(`LISTEN ${REALTIME_SESSION_PG_CHANNEL}`);
+      await nextClient.query(`LISTEN ${REALTIME_SUBMISSION_PG_CHANNEL}`);
       if (stopped || client !== nextClient) {
         detachClient(nextClient);
         return false;

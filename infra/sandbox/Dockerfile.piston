@@ -1,0 +1,158 @@
+# Security-maintained Piston sandbox image for Outcode Phase 06E (Option B).
+#
+# Replaces upstream ghcr.io/engineer-man/piston's EOL Debian 10 (buster) + Node 15.10.0 base
+# with Ubuntu 24.04 LTS, official ioi/isolate v2.7, official SHA-256-verified Node.js 24 LTS,
+# Ubuntu 24.04 security-maintained g++ (GCC 13.3) & python3 (3.12.3), locked npm dependencies,
+# restart-safe cgroup v2 initialization, and kernel-authoritative `oom_killed` forwarding.
+#
+# Build ONLY inside the dedicated isolated Linux VM (never on the app/DB host).
+
+ARG UBUNTU_BASE=ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+
+# --- Stage 1: Build official ioi/isolate v2.7 binary + default.cf (no systemd daemon needed) ---
+FROM ${UBUNTU_BASE} AS isolate-builder
+ARG ISOLATE_REF=v2.7
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+      build-essential ca-certificates git libcap-dev libseccomp-dev && \
+    rm -rf /var/lib/apt/lists/* && \
+    git clone --depth 1 --branch "${ISOLATE_REF}" https://github.com/ioi/isolate.git /tmp/isolate && \
+    make -C /tmp/isolate -j"$(nproc)" isolate default.cf
+
+# --- Stage 2: Fetch verified Node 24 LTS & build locked Piston API dependencies without git in runtime ---
+FROM ${UBUNTU_BASE} AS piston-builder
+ARG PISTON_COMMIT=de2b365ac759670a3a0d13ea208a0869a92c7e64
+ARG NOCAMEL_COMMIT=89a5bfbbd07c72c302d968b967d0f4fe54846544
+ARG NODE_VERSION=24.24.0
+ARG NODE_SHA256=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends ca-certificates curl git xz-utils && \
+    rm -rf /var/lib/apt/lists/* && \
+    mkdir -p /opt/node && \
+    curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" -o /tmp/node.tar.xz && \
+    echo "${NODE_SHA256}  /tmp/node.tar.xz" | sha256sum -c - && \
+    tar -xJf /tmp/node.tar.xz --strip-components=1 -C /opt/node && \
+    rm -f /tmp/node.tar.xz
+
+ENV PATH="/opt/node/bin:${PATH}"
+
+RUN git clone https://github.com/engineer-man/piston.git /tmp/piston-src && \
+    git -C /tmp/piston-src checkout "${PISTON_COMMIT}" && \
+    mkdir -p /piston_api && \
+    cp /tmp/piston-src/api/package.json /piston_api/package.json && \
+    cp /tmp/piston-src/api/package-lock.json /piston_api/package-lock.json && \
+    cp -r /tmp/piston-src/api/src /piston_api/src && \
+    rm -rf /tmp/piston-src
+
+COPY patch-job-oom.mjs /tmp/patch-job-oom.mjs
+RUN node -e ' \
+      const fs = require("node:fs"); \
+      const commit = process.env.NOCAMEL_COMMIT; \
+      if (!commit) throw new Error("Missing NOCAMEL_COMMIT"); \
+      const nocamelHttps = `git+https://github.com/HexF/nocamel.git#${commit}`; \
+      const pkgPath = "/piston_api/package.json"; \
+      const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8")); \
+      delete pkg.dependencies.waitpid; \
+      pkg.dependencies.nocamel = nocamelHttps; \
+      fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n"); \
+      const lockPath = "/piston_api/package-lock.json"; \
+      const lock = JSON.parse(fs.readFileSync(lockPath, "utf8")); \
+      if (lock.packages && lock.packages[""] && lock.packages[""].dependencies) { \
+        delete lock.packages[""].dependencies.waitpid; \
+        lock.packages[""].dependencies.nocamel = nocamelHttps; \
+      } \
+      if (lock.packages) { \
+        delete lock.packages["node_modules/waitpid"]; \
+        if (lock.packages["node_modules/nocamel"]) { \
+          lock.packages["node_modules/nocamel"].resolved = nocamelHttps; \
+        } \
+      } \
+      if (lock.dependencies) { \
+        delete lock.dependencies.waitpid; \
+        if (lock.dependencies.nocamel) { \
+          lock.dependencies.nocamel.version = nocamelHttps; \
+        } \
+      } \
+      fs.writeFileSync(lockPath, JSON.stringify(lock, null, 2) + "\n"); \
+    ' && \
+    cd /piston_api && npm ci --omit=dev --no-audit --no-fund && \
+    node /tmp/patch-job-oom.mjs /piston_api/src/job.js && \
+    rm -f /tmp/patch-job-oom.mjs
+
+# --- Stage 3: Minimal security-maintained runtime image (zero git / zero *-dev headers) ---
+FROM ${UBUNTU_BASE} AS runtime
+ARG NODE_VERSION=24.24.0
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && \
+    apt-get upgrade -y && \
+    apt-get install -y --no-install-recommends \
+      ca-certificates g++ libcap2 libseccomp2 locales procps python3 util-linux && \
+    rm -rf /var/lib/apt/lists/* && \
+    sed -i '/en_US.UTF-8/s/^# //g' /etc/locale.gen && \
+    locale-gen
+
+# Install verified Node.js 24 LTS from builder (no redundant download, zero curl in runtime)
+COPY --from=piston-builder /opt/node /piston/packages/node/${NODE_VERSION}
+RUN ln -sf /piston/packages/node/${NODE_VERSION}/bin/node /usr/local/bin/node
+
+# Install official ioi/isolate v2.7 binary, create box/lock roots, and configure explicit UID range
+COPY --from=isolate-builder /tmp/isolate/isolate /usr/local/bin/isolate
+COPY --from=isolate-builder /tmp/isolate/default.cf /usr/local/etc/isolate
+RUN chmod 4755 /usr/local/bin/isolate && \
+    mkdir -p /var/local/lib/isolate /run/isolate/locks && \
+    chmod 0755 /var/local/lib/isolate /run/isolate/locks && \
+    sed -i 's|^cg_root\s*=.*|cg_root = /sys/fs/cgroup/isolate|' /usr/local/etc/isolate && \
+    sed -i 's|^subid_user\s*=|# subid_user =|' /usr/local/etc/isolate && \
+    sed -i 's|^#\s*first_uid\s*=.*|first_uid = 60000|' /usr/local/etc/isolate && \
+    sed -i 's|^#\s*first_gid\s*=.*|first_gid = 60000|' /usr/local/etc/isolate && \
+    sed -i 's|^#\s*num_boxes\s*=.*|num_boxes = 1000|' /usr/local/etc/isolate
+
+# Copy locked Piston API + restart-safe cgroup v2 entrypoint
+RUN useradd -M -s /bin/bash piston
+COPY --from=piston-builder /piston_api /piston_api
+COPY piston-entrypoint.sh /piston_api/piston-entrypoint.sh
+RUN chmod 0755 /piston_api/piston-entrypoint.sh
+
+# Register the 3 security-maintained runtimes with mandatory .env, pkg-info.json, and .ppman-installed
+RUN set -eux; \
+    GCC_VER="$(g++ -dumpfullversion -dumpversion)"; \
+    PY_VER="$(python3 -c 'import platform; print(platform.python_version())')"; \
+    BASE_PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"; \
+    \
+    # --- C++ (Ubuntu 24.04 security-maintained g++, single-file C++17 submissions) ---
+    GCC_DIR="/piston/packages/gcc/${GCC_VER}"; \
+    mkdir -p "${GCC_DIR}"; \
+    printf '{"language":"gcc","version":"%s","build_platform":"docker-ubuntu","provides":[{"language":"c++","aliases":["cpp","g++"]}]}\n' "${GCC_VER}" > "${GCC_DIR}/pkg-info.json"; \
+    printf 'PATH=%s\n' "${BASE_PATH}" > "${GCC_DIR}/.env"; \
+    printf '#!/usr/bin/env bash\nset -euo pipefail\n/usr/bin/g++ -O2 -std=c++17 -x c++ "$@" -o a.out\nchmod +x a.out\n' > "${GCC_DIR}/compile"; \
+    printf '#!/usr/bin/env bash\nshift\nexec ./a.out "$@"\n' > "${GCC_DIR}/run"; \
+    chmod +x "${GCC_DIR}/compile" "${GCC_DIR}/run"; \
+    touch "${GCC_DIR}/.ppman-installed"; \
+    \
+    # --- Python (Ubuntu 24.04 security-maintained python3) ---
+    PY_DIR="/piston/packages/python/${PY_VER}"; \
+    mkdir -p "${PY_DIR}"; \
+    printf '{"language":"python","version":"%s","build_platform":"docker-ubuntu","aliases":["py","py3","python3"]}\n' "${PY_VER}" > "${PY_DIR}/pkg-info.json"; \
+    printf 'PATH=%s\n' "${BASE_PATH}" > "${PY_DIR}/.env"; \
+    printf '#!/usr/bin/env bash\nexec /usr/bin/python3 "$@"\n' > "${PY_DIR}/run"; \
+    chmod +x "${PY_DIR}/run"; \
+    touch "${PY_DIR}/.ppman-installed"; \
+    \
+    # --- JavaScript (Official SHA-256-verified Node.js 24 LTS) ---
+    NODE_DIR="/piston/packages/node/${NODE_VERSION}"; \
+    printf '{"language":"node","version":"%s","build_platform":"docker-ubuntu","provides":[{"language":"javascript","aliases":["js","node-js"]}]}\n' "${NODE_VERSION}" > "${NODE_DIR}/pkg-info.json"; \
+    printf 'PATH=%s/bin:%s\n' "${NODE_DIR}" "${BASE_PATH}" > "${NODE_DIR}/.env"; \
+    printf '#!/usr/bin/env bash\nDIR="$(cd "$(dirname "$0")" && pwd)"\nexec "${DIR}/bin/node" "$@"\n' > "${NODE_DIR}/run"; \
+    chmod +x "${NODE_DIR}/run"; \
+    touch "${NODE_DIR}/.ppman-installed"; \
+    \
+    chown -R piston:piston /piston /piston_api
+
+WORKDIR /piston_api
+EXPOSE 2000/tcp
+CMD ["/piston_api/piston-entrypoint.sh"]

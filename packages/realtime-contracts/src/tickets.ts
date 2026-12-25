@@ -4,7 +4,11 @@ import {
   REALTIME_TICKET_TTL_MS,
   REALTIME_TICKET_VERSION,
   realtimeTicketPayloadSchema,
+  roomRealtimeTicketPayloadSchema,
+  userRealtimeTicketPayloadSchema,
   type RealtimeTicketPayload,
+  type RoomRealtimeTicketPayload,
+  type UserRealtimeTicketPayload,
 } from "./index.js";
 
 const TOKEN_SEPARATOR = ".";
@@ -32,19 +36,59 @@ export function mintRealtimeTicket({
   secret: string;
   nowMs?: number;
   ttlMs?: number;
-}): { token: string; payload: RealtimeTicketPayload; expiresAt: string } {
+}): { token: string; payload: RoomRealtimeTicketPayload; expiresAt: string } {
   if (!isValidRealtimeSecret(secret)) {
     throw new Error(
       `REALTIME_TOKEN_SECRET must be at least ${REALTIME_TICKET_MIN_SECRET_LENGTH} characters.`,
     );
   }
   const exp = nowMs + ttlMs;
-  const payload = realtimeTicketPayloadSchema.parse({
+  const payload = roomRealtimeTicketPayloadSchema.parse({
     v: REALTIME_TICKET_VERSION,
+    scope: "room",
     jti: randomUUID(),
     sub: userId,
     sid: sessionId,
     roomCode,
+    iat: nowMs,
+    exp,
+  });
+
+  const encodedPayload = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const signature = signSegment(encodedPayload, secret).toString("base64url");
+
+  return {
+    token: `${encodedPayload}${TOKEN_SEPARATOR}${signature}`,
+    payload,
+    expiresAt: new Date(exp).toISOString(),
+  };
+}
+
+export function mintUserRealtimeTicket({
+  userId,
+  sessionId,
+  secret,
+  nowMs = Date.now(),
+  ttlMs = REALTIME_TICKET_TTL_MS,
+}: {
+  userId: string;
+  sessionId: string;
+  secret: string;
+  nowMs?: number;
+  ttlMs?: number;
+}): { token: string; payload: UserRealtimeTicketPayload; expiresAt: string } {
+  if (!isValidRealtimeSecret(secret)) {
+    throw new Error(
+      `REALTIME_TOKEN_SECRET must be at least ${REALTIME_TICKET_MIN_SECRET_LENGTH} characters.`,
+    );
+  }
+  const exp = nowMs + ttlMs;
+  const payload = userRealtimeTicketPayloadSchema.parse({
+    v: REALTIME_TICKET_VERSION,
+    scope: "user",
+    jti: randomUUID(),
+    sub: userId,
+    sid: sessionId,
     iat: nowMs,
     exp,
   });

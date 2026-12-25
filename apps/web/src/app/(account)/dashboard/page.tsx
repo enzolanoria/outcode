@@ -3,6 +3,7 @@ import {
   ArrowUpRight,
   BarChart3,
   Clock,
+  Code2,
   DoorOpen,
   GitCommitHorizontal,
   History,
@@ -16,6 +17,7 @@ import { ButtonLink, Container, Eyebrow } from "@/components/ui/primitives";
 import { modes } from "@/config/content";
 import { skills, languages } from "@/config/profile";
 import { getPrisma } from "@/lib/db";
+import { listPublishedProblemsForUser } from "@/lib/execution/problems";
 import { getActiveRoomForUser } from "@/lib/rooms/service";
 import { requireProfile } from "@/lib/session";
 
@@ -23,9 +25,14 @@ export const metadata: Metadata = { title: "Dashboard | outcode" };
 
 export default async function DashboardPage() {
   const profile = await requireProfile();
-  const activeRoom = await getActiveRoomForUser(getPrisma(), profile.userId);
+  const prisma = getPrisma();
+  const [activeRoom, practiceProblems] = await Promise.all([
+    getActiveRoomForUser(prisma, profile.userId),
+    listPublishedProblemsForUser(prisma, profile.userId),
+  ]);
   const activeMode = activeRoom ? getRoomModeMeta(activeRoom.mode) : null;
   const completed = profile.skillClassification !== "unranked";
+  const solvedCount = practiceProblems.filter((p) => p.completionStatus === "solved").length;
 
   return (
     <main id="main" className="dashboard-page">
@@ -91,6 +98,33 @@ export default async function DashboardPage() {
             </ButtonLink>
           </section>
         </div>
+
+        <section
+          className="dashboard-section dashboard-panel dashboard-rooms-panel"
+          aria-labelledby="practice-heading"
+        >
+          <div className="dashboard-card-top">
+            <span className="dashboard-icon">
+              <Code2 aria-hidden="true" size={24} />
+            </span>
+            <span className="dashboard-status">
+              {practiceProblems.length} {practiceProblems.length === 1 ? "problem" : "problems"} ·{" "}
+              {solvedCount} solved
+            </span>
+          </div>
+          <div>
+            <h2 id="practice-heading">Practice library</h2>
+            <p>
+              Open the coding workbench to work through curated Python, C++, and JavaScript problems
+              with syntax highlighting, starter templates, and sample test cases.
+            </p>
+          </div>
+          <div className="room-action-row">
+            <ButtonLink href="/practice">
+              Open practice library <ArrowUpRight aria-hidden="true" />
+            </ButtonLink>
+          </div>
+        </section>
 
         <section
           className="dashboard-section dashboard-panel dashboard-rooms-panel"
