@@ -593,6 +593,17 @@ test(
           }, 8_000);
           assert.equal(daveDone, true);
 
+          // Accepted hidden-bearing submission must also suppress hidden-derived runtime/memory metrics.
+          const daveCompletedRes = await globalThis.fetch(
+            `${base}/api/submissions/${daveSub.json.submission.id}`,
+            { headers: { Cookie: dave.cookie } },
+          );
+          assert.equal(daveCompletedRes.status, 200);
+          const daveCompleted = (await daveCompletedRes.json()).submission;
+          assert.equal(daveCompleted.verdict, "accepted");
+          assert.equal(daveCompleted.runtimeMs, null);
+          assert.equal(daveCompleted.memoryKb, null);
+
           // Wait for PG bridge to auto-reconnect, then verify sign-out evicts Alice's user socket!
           const bridgeBack = await waitForCondition(
             () => realtimeServer.pgBridge.isHealthy(),

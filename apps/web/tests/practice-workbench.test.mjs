@@ -20,20 +20,82 @@ registerHooks({
 });
 
 const {
+  clampEditorHeightPct,
   clampFontSize,
+  clampLeftWidthPct,
   collectAvailableConcepts,
+  collectContextualTrackTopics,
   computeRecommendedNextSlugs,
   createInitialCodeBuffers,
   DEFAULT_EDITOR_PREFERENCES,
+  DEFAULT_WORKBENCH_LAYOUT,
   filterPracticeProblems,
   isBufferDirty,
   loadEditorPreferences,
+  loadWorkbenchLayout,
   parseProblemMarkdown,
   resetBufferForLanguage,
   resolveInitialExecutionLanguage,
   saveEditorPreferences,
+  saveWorkbenchLayout,
   switchBufferLanguage,
 } = await import("../src/lib/execution/workbench-state.ts");
+
+const { isPrimaryUnmodifiedClick } = await import("../src/lib/execution/fullscreen.ts");
+
+test("auto-fullscreen click guard only triggers on unmodified primary left-clicks", () => {
+  assert.equal(
+    isPrimaryUnmodifiedClick({
+      button: 0,
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+    }),
+    true,
+  );
+  // Middle-click, Ctrl+click, Meta+click, Shift+click must never hijack browser tab opening.
+  assert.equal(
+    isPrimaryUnmodifiedClick({
+      button: 1,
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+    }),
+    false,
+  );
+  assert.equal(
+    isPrimaryUnmodifiedClick({
+      button: 0,
+      metaKey: false,
+      ctrlKey: true,
+      shiftKey: false,
+      altKey: false,
+    }),
+    false,
+  );
+  assert.equal(
+    isPrimaryUnmodifiedClick({
+      button: 0,
+      metaKey: true,
+      ctrlKey: false,
+      shiftKey: false,
+      altKey: false,
+    }),
+    false,
+  );
+  assert.equal(
+    isPrimaryUnmodifiedClick({
+      button: 0,
+      metaKey: false,
+      ctrlKey: false,
+      shiftKey: true,
+      altKey: false,
+    }),
+    false,
+  );
+});
 
 const STARTER = {
   python: "print('py')",
@@ -76,12 +138,33 @@ test("in-session language buffers preserve edits across switches and reset only 
   // Language-specific problems always fall back to their allowed language list.
   assert.equal(resolveInitialExecutionLanguage("python", ["cpp"]), "cpp");
   assert.equal(resolveInitialExecutionLanguage("cpp", ["python"]), "python");
+  // CC101 problems default to C++ even when the user's profile preference is Python or JS.
+  assert.equal(
+    resolveInitialExecutionLanguage("python", ["cpp", "python", "javascript"], "cc101"),
+    "cpp",
+  );
+  assert.equal(
+    resolveInitialExecutionLanguage("javascript", ["cpp", "python", "javascript"], "cc101"),
+    "cpp",
+  );
+  // Non-CC101 tracks still honor the user's preferred profile language.
+  assert.equal(
+    resolveInitialExecutionLanguage("python", ["cpp", "python", "javascript"], "cc102"),
+    "python",
+  );
 });
 
-test("editor preferences clamp font sizes, persist cleanly, and tolerate corrupt or blocked storage", () => {
+test("editor preferences and workbench layout clamp bounds, persist autoFullscreen, and tolerate corrupt or blocked storage", () => {
   assert.equal(clampFontSize(8), 12);
   assert.equal(clampFontSize(40), 20);
   assert.equal(clampFontSize(Number.NaN), DEFAULT_EDITOR_PREFERENCES.fontSize);
+  assert.equal(DEFAULT_EDITOR_PREFERENCES.autoFullscreen, true);
+  assert.equal(DEFAULT_WORKBENCH_LAYOUT.leftWidthPct, 35);
+  assert.equal(DEFAULT_WORKBENCH_LAYOUT.editorHeightPct, 68);
+  assert.equal(clampLeftWidthPct(10), 22);
+  assert.equal(clampLeftWidthPct(80), 55);
+  assert.equal(clampEditorHeightPct(10), 30);
+  assert.equal(clampEditorHeightPct(95), 82);
 
   const store = new Map();
   const fakeStorage = {
@@ -89,13 +172,30 @@ test("editor preferences clamp font sizes, persist cleanly, and tolerate corrupt
     setItem: (k, v) => store.set(k, v),
   };
 
-  const custom = { fontSize: 16, tabSize: 2, wordWrap: "on", minimap: true };
+  const custom = {
+    fontSize: 16,
+    tabSize: 2,
+    wordWrap: "on",
+    minimap: true,
+    autoFullscreen: false,
+  };
   saveEditorPreferences(custom, fakeStorage);
   assert.deepEqual(loadEditorPreferences(fakeStorage), custom);
 
+  const customLayout = {
+    leftWidthPct: 42,
+    editorHeightPct: 72,
+    descriptionCollapsed: true,
+    outputCollapsed: false,
+  };
+  saveWorkbenchLayout(customLayout, fakeStorage);
+  assert.deepEqual(loadWorkbenchLayout(fakeStorage), customLayout);
+
   // Corrupt JSON falls back safely to defaults.
   store.set("outcode-editor-prefs-v1", "{not-json");
+  store.set("outcode-workbench-layout-v1", "{not-json");
   assert.deepEqual(loadEditorPreferences(fakeStorage), DEFAULT_EDITOR_PREFERENCES);
+  assert.deepEqual(loadWorkbenchLayout(fakeStorage), DEFAULT_WORKBENCH_LAYOUT);
 
   // Storage throwing errors never crashes.
   const brokenStorage = {
@@ -107,7 +207,9 @@ test("editor preferences clamp font sizes, persist cleanly, and tolerate corrupt
     },
   };
   assert.deepEqual(loadEditorPreferences(brokenStorage), DEFAULT_EDITOR_PREFERENCES);
+  assert.deepEqual(loadWorkbenchLayout(brokenStorage), DEFAULT_WORKBENCH_LAYOUT);
   assert.doesNotThrow(() => saveEditorPreferences(custom, brokenStorage));
+  assert.doesNotThrow(() => saveWorkbenchLayout(customLayout, brokenStorage));
 });
 
 test("practice library filtering, curriculum recommendations, and safe markdown parsing work accurately without HTML injection", () => {
@@ -352,6 +454,50 @@ test("practice library filtering, curriculum recommendations, and safe markdown 
     "range-reverse-ops",
     "deploy-windows",
   ]);
+
+  // Contextual topic helper returns only topics relevant to the selected lesson (or full track when "all").
+  const bySlug = new Map(problems.map((p) => [p.slug, p]));
+  const multiLessonTrack = {
+    ...tracks[1],
+    modules: [
+      {
+        id: "m-a",
+        slug: "lesson-a",
+        title: "Lesson 1",
+        description: "",
+        orderIndex: 0,
+        problemSlugs: ["pair-signal"],
+        totalProblems: 1,
+        solvedCount: 1,
+        simulatedCount: 0,
+        attemptedCount: 0,
+      },
+      {
+        id: "m-b",
+        slug: "lesson-b",
+        title: "Lesson 2",
+        description: "",
+        orderIndex: 1,
+        problemSlugs: ["range-reverse-ops"],
+        totalProblems: 1,
+        solvedCount: 0,
+        simulatedCount: 1,
+        attemptedCount: 0,
+      },
+    ],
+  };
+  assert.deepEqual(
+    collectContextualTrackTopics(multiLessonTrack, "all", bySlug).map((t) => t.slug),
+    ["arrays", "hashing-maps", "pointers-references"],
+  );
+  assert.deepEqual(
+    collectContextualTrackTopics(multiLessonTrack, "lesson-a", bySlug).map((t) => t.slug),
+    ["arrays", "hashing-maps"],
+  );
+  assert.deepEqual(
+    collectContextualTrackTopics(multiLessonTrack, "lesson-b", bySlug).map((t) => t.slug),
+    ["pointers-references", "arrays"],
+  );
 
   const blocks = parseProblemMarkdown(
     "Given `n` nodes.\n\n### Input\n- Line 1: `n` and `m`.\n- Line 2: <script>alert(1)</script>",

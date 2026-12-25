@@ -3,6 +3,55 @@ import { EXECUTION_LANGUAGES, EXECUTION_LIMITS } from "@/config/execution";
 
 const slugRegex = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const clientRequestIdRegex = /^[A-Za-z0-9._:-]+$/;
+const matchIdRegex = /^[A-Za-z0-9_-]{1,64}$/;
+
+export const getDraftsQuerySchema = z.strictObject({
+  problemSlug: z
+    .string()
+    .trim()
+    .min(1, "Choose a valid problem.")
+    .max(80, "Problem identifier is too long.")
+    .regex(slugRegex, "Invalid problem identifier."),
+  matchId: z.string().trim().regex(matchIdRegex, "Invalid match identifier.").nullable().optional(),
+});
+
+export type GetDraftsQueryInput = z.infer<typeof getDraftsQuerySchema>;
+
+export const saveDraftInputSchema = z.strictObject({
+  problemSlug: z
+    .string()
+    .trim()
+    .min(1, "Choose a valid problem.")
+    .max(80, "Problem identifier is too long.")
+    .regex(slugRegex, "Invalid problem identifier."),
+  language: z.enum(EXECUTION_LANGUAGES),
+  matchId: z.string().trim().regex(matchIdRegex, "Invalid match identifier.").nullable().optional(),
+  sourceCode: z
+    .string()
+    .refine(
+      (value) => Buffer.byteLength(value, "utf8") <= EXECUTION_LIMITS.MAX_SOURCE_CODE_BYTES,
+      "Draft exceeds the 64 KiB limit.",
+    ),
+  expectedRevision: z.number().int().min(0).max(1_000_000).nullable().optional(),
+  forceOverwrite: z.boolean().optional(),
+});
+
+export type SaveDraftInput = z.infer<typeof saveDraftInputSchema>;
+
+export const deleteDraftInputSchema = z.strictObject({
+  problemSlug: z
+    .string()
+    .trim()
+    .min(1, "Choose a valid problem.")
+    .max(80, "Problem identifier is too long.")
+    .regex(slugRegex, "Invalid problem identifier."),
+  language: z.enum(EXECUTION_LANGUAGES),
+  matchId: z.string().trim().regex(matchIdRegex, "Invalid match identifier.").nullable().optional(),
+  expectedRevision: z.number().int().min(0).max(1_000_000).nullable().optional(),
+  force: z.boolean().optional(),
+});
+
+export type DeleteDraftInput = z.infer<typeof deleteDraftInputSchema>;
 
 export const createSubmissionInputSchema = z
   .strictObject({

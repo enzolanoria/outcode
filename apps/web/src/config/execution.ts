@@ -212,6 +212,7 @@ export type SubmissionSnapshot = {
   problemVersion: number;
   kind: SubmissionKind;
   language: ExecutionLanguage;
+  sourceCode: string;
   status: SubmissionStatus;
   verdict: SubmissionVerdict | null;
   statusSeq: number;
@@ -227,6 +228,18 @@ export type SubmissionSnapshot = {
   publicCaseResults: SubmissionPublicCaseResult[];
   createdAt: string;
   completedAt: string | null;
+};
+
+export type CodeDraftSnapshot = {
+  id: string;
+  problemId: string;
+  problemSlug: string;
+  matchId: string | null;
+  scopeKey: string;
+  language: ExecutionLanguage;
+  sourceCode: string;
+  revision: number;
+  updatedAt: string;
 };
 
 export type SubmissionListItem = {

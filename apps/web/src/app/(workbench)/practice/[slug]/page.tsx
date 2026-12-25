@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PracticeWorkbench } from "@/components/practice/practice-workbench";
 import { getPrisma } from "@/lib/db";
+import { listAuthorizedDrafts } from "@/lib/execution/drafts";
 import { resolveSubmissionExecutionAvailability } from "@/lib/execution/engine";
 import { getPublishedProblemBySlug } from "@/lib/execution/problems";
 import { listAuthorizedSubmissions } from "@/lib/execution/service";
@@ -36,10 +37,22 @@ export default async function PracticeProblemPage({
     notFound();
   }
 
-  const initialSubmissions = await listAuthorizedSubmissions(prisma, profile.userId, {
-    problemSlug: problem.slug,
-    limit: 20,
-  });
+  const [initialSubmissions, draftsResult] = await Promise.all([
+    listAuthorizedSubmissions(prisma, profile.userId, {
+      problemSlug: problem.slug,
+      limit: 20,
+    }),
+    listAuthorizedDrafts(prisma, profile.userId, {
+      problemSlug: problem.slug,
+      matchId: null,
+    }),
+  ]);
+
+  const initialDrafts = draftsResult.status === "ok" ? draftsResult.drafts : [];
+  const primaryTrackSlug =
+    problem.placements.find((pl) => pl.isPrimary)?.trackSlug ??
+    problem.placements[0]?.trackSlug ??
+    null;
 
   const availability = resolveSubmissionExecutionAvailability();
   const executionAvailability = availability.enabled
@@ -59,11 +72,14 @@ export default async function PracticeProblemPage({
   return (
     <main id="main" className="practice-workbench-page">
       <PracticeWorkbench
+        userId={profile.userId}
         problem={problem}
         initialLanguage={resolveInitialExecutionLanguage(
           profile.language,
           problem.supportedLanguages,
+          primaryTrackSlug,
         )}
+        initialDrafts={initialDrafts}
         initialSubmissions={initialSubmissions}
         executionAvailability={executionAvailability}
       />

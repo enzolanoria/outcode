@@ -43,8 +43,8 @@ const {
   resolveExecutionEngineConfig,
 } = await import("../src/lib/execution/engine.ts");
 
-test("curated problem bank has 44 valid problems, 329 reference-verified cases, acyclic prerequisites, and aligned progression", () => {
-  assert.equal(CURATED_PROBLEMS.length, 44);
+test("curated problem bank has 105 valid problems (73 CC101 across 8 lessons), reference-verified cases, acyclic prerequisites, and strict CC101 progression", () => {
+  assert.equal(CURATED_PROBLEMS.length, 105);
   const slugs = new Set();
   const bySlug = new Map();
   let totalVerifiedCases = 0;
@@ -90,7 +90,7 @@ test("curated problem bank has 44 valid problems, 329 reference-verified cases, 
       totalVerifiedCases += 1;
     }
   }
-  assert.equal(totalVerifiedCases, 329);
+  assert.equal(totalVerifiedCases, 768);
 
   // Verify curriculum tracks, modules, topics, and mappings have complete referential integrity.
   assert.equal(LEARNING_TRACKS.length, 5);
@@ -179,12 +179,118 @@ test("curated problem bank has 44 valid problems, 329 reference-verified cases, 
     if ((visitState.get(slug) ?? 0) === 0) assertAcyclic(slug, [slug]);
   }
 
-  // Exact primary curriculum distribution: 12 CC101 + 12 CC102 + 16 CC103 (12 new + 4 foundational) + 4 Explore = 44.
-  assert.equal(primaryCountByTrack.get("cc101"), 12);
+  // Exact primary curriculum distribution: 73 CC101 + 12 CC102 + 16 CC103 (12 new + 4 foundational) + 4 Explore = 105.
+  assert.equal(primaryCountByTrack.get("cc101"), 73);
   assert.equal(primaryCountByTrack.get("cc102"), 12);
   assert.equal(primaryCountByTrack.get("cc103"), 16);
   assert.equal(primaryCountByTrack.get("explore"), 4);
   assert.ok(multiTrackCount >= 3, "Expected cross-track problem placements without duplication");
+
+  // Verify exact BatStateU CC101 8-lesson CodeChum C++ sequence and distribution (8/9/6/5/9/12/12/12).
+  const cc101Track = LEARNING_TRACKS.find((t) => t.slug === "cc101");
+  assert.ok(cc101Track);
+  const expectedCc101Lessons = [
+    ["cc101-fundamentals", 8],
+    ["cc101-operators", 9],
+    ["cc101-strings", 6],
+    ["cc101-typecasting", 5],
+    ["cc101-libraries", 9],
+    ["cc101-selection", 12],
+    ["cc101-iteration", 12],
+    ["cc101-arrays", 12],
+  ];
+  assert.deepEqual(
+    cc101Track.modules.map((m) => m.slug),
+    expectedCc101Lessons.map(([slug]) => slug),
+  );
+
+  const cc101LessonIndex = new Map(expectedCc101Lessons.map(([slug], i) => [slug, i]));
+  const cc101PlacementBySlug = new Map();
+  const cc101Counts = new Map();
+
+  for (const mapping of PROBLEM_CURRICULUM_MAPPINGS) {
+    const primary = mapping.placements.find((p) => p.isPrimary);
+    if (primary?.trackSlug !== "cc101") continue;
+    cc101PlacementBySlug.set(mapping.slug, primary);
+    cc101Counts.set(primary.moduleSlug, (cc101Counts.get(primary.moduleSlug) ?? 0) + 1);
+  }
+
+  for (const [moduleSlug, expectedCount] of expectedCc101Lessons) {
+    assert.equal(
+      cc101Counts.get(moduleSlug),
+      expectedCount,
+      `CC101 lesson ${moduleSlug} expected ${expectedCount} problems, got ${cc101Counts.get(moduleSlug)}`,
+    );
+  }
+
+  // Audit CC101 curriculum purity:
+  // 1) Prerequisites never come from a later CC101 lesson or outside CC101.
+  // 2) C++ starter templates default to C++ first and never include untaught headers (<vector>, STL, sync_with_stdio).
+  // 3) Reclassified temperature-band-converter is in Lesson 6 (cc101-selection).
+  assert.equal(
+    cc101PlacementBySlug.get("temperature-band-converter")?.moduleSlug,
+    "cc101-selection",
+  );
+  const forbiddenCc101CppPatterns = [
+    /#include\s*<vector>/,
+    /#include\s*<algorithm>/,
+    /#include\s*<map>/,
+    /#include\s*<set>/,
+    /#include\s*<unordered_/,
+    /#include\s*<queue>/,
+    /#include\s*<stack>/,
+    /sync_with_stdio/,
+    /cin\.tie/,
+  ];
+  const allowedHeadersByLesson = [
+    new Set(["iostream", "string"]), // L1
+    new Set(["iostream"]), // L2
+    new Set(["iostream", "string"]), // L3
+    new Set(["iostream", "iomanip"]), // L4
+    new Set(["iostream", "string", "cctype", "cmath", "iomanip"]), // L5
+    new Set(["iostream", "string", "cctype", "cmath", "iomanip"]), // L6
+    new Set(["iostream", "string", "cctype", "cmath", "iomanip"]), // L7
+    new Set(["iostream", "string", "cctype", "cmath", "iomanip"]), // L8
+  ];
+
+  for (const [slug, placement] of cc101PlacementBySlug.entries()) {
+    const problem = bySlug.get(slug);
+    const lessonIdx = cc101LessonIndex.get(placement.moduleSlug);
+    assert.equal(problem.supportedLanguages[0], "cpp", `${slug} should default to cpp first`);
+
+    const cppStarter = problem.starterCode.cpp ?? "";
+    for (const pattern of forbiddenCc101CppPatterns) {
+      assert.equal(
+        pattern.test(cppStarter),
+        false,
+        `${slug} C++ starter contains untaught pattern ${pattern}`,
+      );
+    }
+    const includes = [...cppStarter.matchAll(/#include\s*<([^>]+)>/g)].map((m) => m[1]);
+    assert.ok(includes.includes("iostream"), `${slug} C++ starter must include <iostream>`);
+    for (const header of includes) {
+      assert.equal(
+        allowedHeadersByLesson[lessonIdx].has(header),
+        true,
+        `${slug} (L${lessonIdx + 1}) C++ starter includes disallowed header <${header}>`,
+      );
+    }
+
+    const mapping = mappingBySlug.get(slug);
+    for (const prereqSlug of mapping.prerequisiteSlugs) {
+      const prereqPlacement = cc101PlacementBySlug.get(prereqSlug);
+      assert.ok(
+        prereqPlacement,
+        `CC101 problem ${slug} prerequisite ${prereqSlug} must be in CC101`,
+      );
+      const prereqLessonIdx = cc101LessonIndex.get(prereqPlacement.moduleSlug);
+      assert.ok(
+        prereqLessonIdx < lessonIdx ||
+          (prereqLessonIdx === lessonIdx && prereqPlacement.orderIndex < placement.orderIndex),
+        `CC101 problem ${slug} (L${lessonIdx + 1} #${placement.orderIndex}) cannot depend on later ${prereqSlug} (L${prereqLessonIdx + 1} #${prereqPlacement.orderIndex})`,
+      );
+    }
+  }
 });
 
 test("output normalization, language limits, and draft scope keys follow deterministic rules", () => {

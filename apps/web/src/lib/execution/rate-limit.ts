@@ -1,6 +1,6 @@
 import "server-only";
 
-export type SubmissionRateLimitAction = "run" | "submit" | "read";
+export type SubmissionRateLimitAction = "run" | "submit" | "read" | "draft_read" | "draft_write";
 
 type RateLimitRule = {
   windowMs: number;
@@ -16,6 +16,8 @@ export const SUBMISSION_RATE_LIMITS: Record<SubmissionRateLimitAction, RateLimit
   run: { windowMs: 60_000, max: 15 },
   submit: { windowMs: 60_000, max: 6 },
   read: { windowMs: 60_000, max: 120 },
+  draft_read: { windowMs: 60_000, max: 120 },
+  draft_write: { windowMs: 60_000, max: 60 },
 };
 
 const MAX_BUCKETS = 5_000;

@@ -5,35 +5,60 @@ import Link from "next/link";
 import {
   AlertTriangle,
   ArrowLeft,
+  Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
+  Cloud,
+  CloudOff,
+  Code2,
+  Copy,
   Cpu,
+  Focus,
   History,
   Info,
+  Loader2,
   Lock,
   Maximize2,
   Minimize2,
   Minus,
+  Moon,
+  PanelBottomClose,
+  PanelBottomOpen,
+  PanelLeftClose,
+  PanelLeftOpen,
   Play,
   Plus,
   Radio,
+  RefreshCw,
   RotateCcw,
   Send,
   SlidersHorizontal,
+  Sun,
   TerminalSquare,
   WifiOff,
 } from "lucide-react";
+import { SignOutButton } from "@/components/account/sign-out-button";
 import { Dialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/primitives";
 import {
   EXECUTION_LIMITS,
   LANGUAGE_EXECUTION_SPECS,
+  type CodeDraftSnapshot,
   type ExecutionAvailabilityInfo,
   type ExecutionLanguage,
   type ProblemPublicDetail,
   type SubmissionListItem,
   type SubmissionSnapshot,
 } from "@/config/execution";
+import { useCodeDrafts } from "@/hooks/use-code-drafts";
+import { extractSubmissionDiagnostics, type EditorDiagnostic } from "@/lib/execution/diagnostics";
+import {
+  exitBrowserFullscreen,
+  isNativeFullscreenSupported,
+  requestBrowserFullscreen,
+} from "@/lib/execution/fullscreen";
 import {
   createSubmissionRealtimeClient,
   isTerminalSubmissionStatus,
@@ -42,19 +67,25 @@ import {
   type UserTicketFetchResult,
 } from "@/lib/execution/realtime-client";
 import {
+  clampEditorHeightPct,
   clampFontSize,
-  createInitialCodeBuffers,
+  clampLeftWidthPct,
   DEFAULT_EDITOR_PREFERENCES,
+  DEFAULT_WORKBENCH_LAYOUT,
+  EDITOR_PREFERENCES_KEY,
   isBufferDirty,
   loadEditorPreferences,
+  loadWorkbenchLayout,
   MAX_EDITOR_FONT_SIZE,
   MIN_EDITOR_FONT_SIZE,
-  resetBufferForLanguage,
   saveEditorPreferences,
-  switchBufferLanguage,
-  type CodeBufferMap,
+  saveWorkbenchLayout,
+  WORKBENCH_LAYOUT_KEY,
   type EditorPreferences,
+  type WorkbenchLayoutPreferences,
 } from "@/lib/execution/workbench-state";
+import type { MonacoRevealLocation } from "./monaco-code-editor";
+import { OutputDiffView } from "./output-diff-view";
 import { DifficultyBadge, SimulatedBadge, SubmissionVerdictBadge } from "./practice-badges";
 import { ProblemStatement } from "./problem-statement";
 
@@ -108,22 +139,22 @@ function snapshotToListItem(snapshot: SubmissionSnapshot): SubmissionListItem {
   };
 }
 
-const EMPTY_PREFS_LISTENERS = new Set<() => void>();
+const PREFS_LISTENERS = new Set<() => void>();
 let cachedPrefsRaw: string | null = null;
 let cachedPrefsValue: EditorPreferences = DEFAULT_EDITOR_PREFERENCES;
 
 function subscribeEditorPreferences(listener: () => void) {
-  EMPTY_PREFS_LISTENERS.add(listener);
+  PREFS_LISTENERS.add(listener);
   window.addEventListener("storage", listener);
   return () => {
-    EMPTY_PREFS_LISTENERS.delete(listener);
+    PREFS_LISTENERS.delete(listener);
     window.removeEventListener("storage", listener);
   };
 }
 
 function getClientEditorPreferencesSnapshot(): EditorPreferences {
   try {
-    const raw = window.localStorage.getItem("outcode-editor-prefs-v1");
+    const raw = window.localStorage.getItem(EDITOR_PREFERENCES_KEY);
     if (raw === cachedPrefsRaw) return cachedPrefsValue;
     cachedPrefsRaw = raw;
     cachedPrefsValue = loadEditorPreferences(window.localStorage);
@@ -137,33 +168,105 @@ function getServerEditorPreferencesSnapshot(): EditorPreferences {
   return DEFAULT_EDITOR_PREFERENCES;
 }
 
+const LAYOUT_LISTENERS = new Set<() => void>();
+let cachedLayoutRaw: string | null = null;
+let cachedLayoutValue: WorkbenchLayoutPreferences = DEFAULT_WORKBENCH_LAYOUT;
+
+function subscribeWorkbenchLayout(listener: () => void) {
+  LAYOUT_LISTENERS.add(listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    LAYOUT_LISTENERS.delete(listener);
+    window.removeEventListener("storage", listener);
+  };
+}
+
+function getClientWorkbenchLayoutSnapshot(): WorkbenchLayoutPreferences {
+  try {
+    const raw = window.localStorage.getItem(WORKBENCH_LAYOUT_KEY);
+    if (raw === cachedLayoutRaw) return cachedLayoutValue;
+    cachedLayoutRaw = raw;
+    cachedLayoutValue = loadWorkbenchLayout(window.localStorage);
+    return cachedLayoutValue;
+  } catch {
+    return DEFAULT_WORKBENCH_LAYOUT;
+  }
+}
+
+function getServerWorkbenchLayoutSnapshot(): WorkbenchLayoutPreferences {
+  return DEFAULT_WORKBENCH_LAYOUT;
+}
+
+function subscribeNativeFullscreen(listener: () => void) {
+  document.addEventListener("fullscreenchange", listener);
+  return () => document.removeEventListener("fullscreenchange", listener);
+}
+
+function getClientNativeFullscreenSnapshot(): boolean {
+  return Boolean(document.fullscreenElement);
+}
+
+function getServerNativeFullscreenSnapshot(): boolean {
+  return false;
+}
+
 export function PracticeWorkbench({
+  userId,
   problem,
   initialLanguage,
+  initialDrafts,
   initialSubmissions,
   executionAvailability,
 }: {
+  userId: string;
   problem: ProblemPublicDetail;
   initialLanguage: ExecutionLanguage;
+  initialDrafts: CodeDraftSnapshot[];
   initialSubmissions: SubmissionListItem[];
   executionAvailability: ExecutionAvailabilityInfo;
 }) {
   const [language, setLanguage] = useState<ExecutionLanguage>(initialLanguage);
-  const [buffers, setBuffers] = useState<CodeBufferMap>(() =>
-    createInitialCodeBuffers(problem.starterCode),
-  );
+  const drafts = useCodeDrafts({
+    userId,
+    problemSlug: problem.slug,
+    matchId: null,
+    supportedLanguages: problem.supportedLanguages,
+    starterCode: problem.starterCode,
+    initialDrafts,
+  });
+  const { buffers } = drafts;
   const preferences = useSyncExternalStore(
     subscribeEditorPreferences,
     getClientEditorPreferencesSnapshot,
     getServerEditorPreferencesSnapshot,
   );
-  const [prefsOpen, setPrefsOpen] = useState(false);
-  const [fullscreen, setFullscreen] = useState(false);
-  const [resetDialogOpen, setResetDialogOpen] = useState(false);
+  const layout = useSyncExternalStore(
+    subscribeWorkbenchLayout,
+    getClientWorkbenchLayoutSnapshot,
+    getServerWorkbenchLayoutSnapshot,
+  );
+  const isNativeFullscreen = useSyncExternalStore(
+    subscribeNativeFullscreen,
+    getClientNativeFullscreenSnapshot,
+    getServerNativeFullscreenSnapshot,
+  );
 
-  // Desktop split percentages & responsive mobile tab state.
-  const [leftWidthPct, setLeftWidthPct] = useState(40);
-  const [editorHeightPct, setEditorHeightPct] = useState(60);
+  // Separate editor-only focus mode (collapses both Description & Output panels without
+  // overwriting the user's saved layout preferences).
+  const [editorFocusMode, setEditorFocusMode] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [execInfoOpen, setExecInfoOpen] = useState(false);
+  const [resetDialogOpen, setResetDialogOpen] = useState(false);
+  const [resetPending, setResetPending] = useState(false);
+  const [restoreSnapshotConfirm, setRestoreSnapshotConfirm] = useState<{
+    language: ExecutionLanguage;
+    sourceCode: string;
+  } | null>(null);
+  const [copiedSnapshotId, setCopiedSnapshotId] = useState<string | null>(null);
+  const [snapshotExpanded, setSnapshotExpanded] = useState(false);
+  const [revealLocation, setRevealLocation] = useState<MonacoRevealLocation | null>(null);
+
+  // Mobile/tablet active pane & output panel tab.
   const [mobilePane, setMobilePane] = useState<MobilePaneTab>("editor");
   const [outputTab, setOutputTab] = useState<OutputSubTab>("cases");
 
@@ -182,9 +285,13 @@ export function PracticeWorkbench({
 
   const workbenchGridRef = useRef<HTMLDivElement>(null);
   const rightColumnRef = useRef<HTMLDivElement>(null);
+  const settingsWrapRef = useRef<HTMLDivElement>(null);
+  const execStatusWrapRef = useRef<HTMLDivElement>(null);
   const realtimeClientRef = useRef<ReturnType<typeof createSubmissionRealtimeClient> | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const buffersRef = useRef(buffers);
   const languageRef = useRef(language);
+  const layoutRef = useRef(layout);
 
   useEffect(() => {
     buffersRef.current = buffers;
@@ -195,27 +302,75 @@ export function PracticeWorkbench({
   }, [language]);
 
   useEffect(() => {
+    layoutRef.current = layout;
+  }, [layout]);
+
+  useEffect(() => {
     return () => {
       realtimeClientRef.current?.stop();
       realtimeClientRef.current = null;
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     };
   }, []);
 
+  // Close popovers on outside click and support Escape for popovers & editor focus mode.
   useEffect(() => {
-    if (!fullscreen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !resetDialogOpen && !document.querySelector("dialog[open]")) {
-        setFullscreen(false);
+    const onPointerDown = (event: PointerEvent) => {
+      if (
+        settingsOpen &&
+        event.target instanceof Node &&
+        !settingsWrapRef.current?.contains(event.target)
+      ) {
+        setSettingsOpen(false);
+      }
+      if (
+        execInfoOpen &&
+        event.target instanceof Node &&
+        !execStatusWrapRef.current?.contains(event.target)
+      ) {
+        setExecInfoOpen(false);
       }
     };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (document.querySelector("dialog[open]")) return;
+      if (settingsOpen) {
+        setSettingsOpen(false);
+        return;
+      }
+      if (execInfoOpen) {
+        setExecInfoOpen(false);
+        return;
+      }
+      if (editorFocusMode && !document.fullscreenElement) {
+        setEditorFocusMode(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [fullscreen, resetDialogOpen]);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [editorFocusMode, execInfoOpen, settingsOpen]);
+
+  const effectiveDescCollapsed = editorFocusMode || layout.descriptionCollapsed;
+  const effectiveOutputCollapsed = editorFocusMode || layout.outputCollapsed;
 
   const currentCode = buffers[language];
+  const currentSaveStatus = drafts.saveStatuses[language];
+  const currentLastSavedAt = drafts.lastSavedAt[language];
+  const currentSaveError = drafts.saveErrors[language];
+  const currentConflict = drafts.conflicts[language];
+  const currentRevision = drafts.serverRevisions[language];
+
   const dirty = useMemo(
     () => isBufferDirty(buffers, problem.starterCode, language),
     [buffers, problem.starterCode, language],
+  );
+  const diagnostics = useMemo(
+    () => extractSubmissionDiagnostics(activeSubmission, language),
+    [activeSubmission, language],
   );
   const activeExecutionInFlight =
     pendingAction !== null ||
@@ -230,28 +385,137 @@ export function PracticeWorkbench({
     cachedPrefsValue = next;
     cachedPrefsRaw = JSON.stringify(next);
     saveEditorPreferences(next, window.localStorage);
-    for (const listener of EMPTY_PREFS_LISTENERS) {
+    for (const listener of PREFS_LISTENERS) {
       listener();
     }
   }
 
+  const updateLayout = useCallback((patch: Partial<WorkbenchLayoutPreferences>) => {
+    const prev = layoutRef.current;
+    const next: WorkbenchLayoutPreferences = {
+      leftWidthPct:
+        patch.leftWidthPct !== undefined
+          ? clampLeftWidthPct(patch.leftWidthPct)
+          : prev.leftWidthPct,
+      editorHeightPct:
+        patch.editorHeightPct !== undefined
+          ? clampEditorHeightPct(patch.editorHeightPct)
+          : prev.editorHeightPct,
+      descriptionCollapsed:
+        patch.descriptionCollapsed !== undefined
+          ? patch.descriptionCollapsed
+          : prev.descriptionCollapsed,
+      outputCollapsed:
+        patch.outputCollapsed !== undefined ? patch.outputCollapsed : prev.outputCollapsed,
+    };
+    cachedLayoutValue = next;
+    cachedLayoutRaw = JSON.stringify(next);
+    saveWorkbenchLayout(next, window.localStorage);
+    for (const listener of LAYOUT_LISTENERS) {
+      listener();
+    }
+  }, []);
+
+  function toggleTheme() {
+    const root = document.documentElement;
+    const nextTheme = root.dataset.theme === "light" ? "dark" : "light";
+    root.dataset.theme = nextTheme;
+    try {
+      window.localStorage.setItem("outcode-theme", nextTheme);
+    } catch {
+      // Keep workspace usable when browser storage is blocked.
+    }
+  }
+
+  async function handleToggleNativeFullscreen() {
+    if (document.fullscreenElement) {
+      await exitBrowserFullscreen();
+    } else if (isNativeFullscreenSupported()) {
+      await requestBrowserFullscreen();
+    }
+  }
+
+  function handleToggleDescriptionPanel() {
+    if (editorFocusMode) {
+      setEditorFocusMode(false);
+      updateLayout({ descriptionCollapsed: false });
+      return;
+    }
+    updateLayout({ descriptionCollapsed: !layout.descriptionCollapsed });
+  }
+
+  function handleToggleOutputPanel() {
+    if (editorFocusMode) {
+      setEditorFocusMode(false);
+      updateLayout({ outputCollapsed: false });
+      return;
+    }
+    updateLayout({ outputCollapsed: !layout.outputCollapsed });
+  }
+
+  function handleOpenOutputTab(tab: OutputSubTab) {
+    setOutputTab(tab);
+    if (editorFocusMode) setEditorFocusMode(false);
+    if (layout.outputCollapsed) updateLayout({ outputCollapsed: false });
+  }
+
   function handleLanguageChange(nextLanguage: ExecutionLanguage) {
     if (nextLanguage === language) return;
-    const switched = switchBufferLanguage(buffers, language, nextLanguage, currentCode);
-    setBuffers(switched.buffers);
-    setLanguage(switched.language);
+    setLanguage(nextLanguage);
   }
 
   function handleCodeChange(nextValue: string) {
-    setBuffers((prev) => ({
-      ...prev,
-      [languageRef.current]: nextValue,
+    drafts.updateBuffer(languageRef.current, nextValue);
+  }
+
+  async function handleConfirmReset() {
+    setResetPending(true);
+    await drafts.resetDraft(language);
+    setResetPending(false);
+    setResetDialogOpen(false);
+  }
+
+  function handleJumpToDiagnostic(diag: EditorDiagnostic) {
+    setMobilePane("editor");
+    setRevealLocation((prev) => ({
+      line: diag.line,
+      column: diag.column,
+      nonce: (prev?.nonce ?? 0) + 1,
     }));
   }
 
-  function handleConfirmReset() {
-    setBuffers((prev) => resetBufferForLanguage(prev, problem.starterCode, language));
-    setResetDialogOpen(false);
+  async function handleCopySubmissionSnapshot(submission: SubmissionSnapshot) {
+    try {
+      await navigator.clipboard.writeText(submission.sourceCode);
+      setCopiedSnapshotId(submission.id);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => {
+        setCopiedSnapshotId((prev) => (prev === submission.id ? null : prev));
+      }, 2000);
+    } catch {
+      // Clipboard blocked in restricted context; read-only code block remains selectable.
+    }
+  }
+
+  function handleRequestLoadSnapshot(submission: SubmissionSnapshot) {
+    if (!problem.supportedLanguages.includes(submission.language)) return;
+    if (buffers[submission.language] === submission.sourceCode) {
+      setLanguage(submission.language);
+      setMobilePane("editor");
+      return;
+    }
+    setRestoreSnapshotConfirm({
+      language: submission.language,
+      sourceCode: submission.sourceCode,
+    });
+  }
+
+  function handleConfirmLoadSnapshot() {
+    if (!restoreSnapshotConfirm) return;
+    setLanguage(restoreSnapshotConfirm.language);
+    drafts.updateBuffer(restoreSnapshotConfirm.language, restoreSnapshotConfirm.sourceCode);
+    setRestoreSnapshotConfirm(null);
+    setMobilePane("editor");
   }
 
   const upsertSubmissionHistory = useCallback((snapshot: SubmissionSnapshot) => {
@@ -352,6 +616,8 @@ export function PracticeWorkbench({
         setActionError(executionAvailability.message);
         setOutputTab("results");
         setMobilePane("results");
+        if (editorFocusMode) setEditorFocusMode(false);
+        if (layoutRef.current.outputCollapsed) updateLayout({ outputCollapsed: false });
         return;
       }
       if (activeExecutionInFlight) return;
@@ -362,6 +628,8 @@ export function PracticeWorkbench({
         setActionError("Write some code before running or submitting.");
         setOutputTab("results");
         setMobilePane("results");
+        if (editorFocusMode) setEditorFocusMode(false);
+        if (layoutRef.current.outputCollapsed) updateLayout({ outputCollapsed: false });
         return;
       }
 
@@ -369,6 +637,8 @@ export function PracticeWorkbench({
       setPendingAction(kind);
       setOutputTab("results");
       setMobilePane("results");
+      if (editorFocusMode) setEditorFocusMode(false);
+      if (layoutRef.current.outputCollapsed) updateLayout({ outputCollapsed: false });
 
       try {
         const clientRequestId =
@@ -417,9 +687,11 @@ export function PracticeWorkbench({
     [
       activeExecutionInFlight,
       customInput,
+      editorFocusMode,
       executionAvailability,
       problem.slug,
       trackSubmissionLive,
+      updateLayout,
       upsertSubmissionHistory,
       useCustomInput,
     ],
@@ -435,6 +707,8 @@ export function PracticeWorkbench({
       upsertSubmissionHistory(result.submission);
       setOutputTab("results");
       setMobilePane("results");
+      if (editorFocusMode) setEditorFocusMode(false);
+      if (layout.outputCollapsed) updateLayout({ outputCollapsed: false });
       if (!isTerminalSubmissionStatus(result.submission.status)) {
         trackSubmissionLive(result.submission);
       }
@@ -456,7 +730,7 @@ export function PracticeWorkbench({
     const onMove = (moveEvent: PointerEvent) => {
       if (rect.width <= 0) return;
       const pct = ((moveEvent.clientX - rect.left) / rect.width) * 100;
-      setLeftWidthPct(Math.min(62, Math.max(24, Math.round(pct))));
+      updateLayout({ leftWidthPct: pct });
     };
     const onUp = () => {
       window.removeEventListener("pointermove", onMove);
@@ -479,7 +753,7 @@ export function PracticeWorkbench({
     const onMove = (moveEvent: PointerEvent) => {
       if (rect.height <= 0) return;
       const pct = ((moveEvent.clientY - rect.top) / rect.height) * 100;
-      setEditorHeightPct(Math.min(78, Math.max(30, Math.round(pct))));
+      updateLayout({ editorHeightPct: pct });
     };
     const onUp = () => {
       window.removeEventListener("pointermove", onMove);
@@ -498,22 +772,76 @@ export function PracticeWorkbench({
 
   return (
     <div
-      className={`practice-workbench${fullscreen ? " practice-workbench--fullscreen" : ""}`}
+      className="practice-workbench"
       data-mobile-pane={mobilePane}
+      data-desc-collapsed={effectiveDescCollapsed ? "true" : "false"}
+      data-output-collapsed={effectiveOutputCollapsed ? "true" : "false"}
+      data-focus-mode={editorFocusMode ? "true" : "false"}
+      data-native-fullscreen={isNativeFullscreen ? "true" : "false"}
     >
-      <div className="practice-wb-topbar">
-        <div className="practice-wb-title-group">
-          <Link href="/practice" className="practice-back-link">
-            <ArrowLeft size={16} aria-hidden="true" />
+      <div role="banner" className="practice-ws-header">
+        <div className="practice-ws-left">
+          <Link
+            href="/practice"
+            className="practice-ws-back"
+            aria-label="Back to Practice"
+            onClick={() => {
+              void exitBrowserFullscreen();
+            }}
+          >
+            <ArrowLeft size={15} aria-hidden="true" />
             <span>Practice</span>
           </Link>
+
           <span className="practice-wb-divider" aria-hidden="true" />
-          <span className="practice-wb-problem-name">{problem.title}</span>
+
+          <h1 className="practice-ws-title" title={problem.title}>
+            {problem.title}
+          </h1>
           <DifficultyBadge difficulty={problem.difficulty} />
+
+          <div
+            className="practice-ws-panel-toggles practice-desktop-only"
+            role="group"
+            aria-label="Workspace panels"
+          >
+            <button
+              type="button"
+              className="practice-ws-icon-btn"
+              aria-pressed={!effectiveDescCollapsed}
+              aria-label={
+                effectiveDescCollapsed ? "Show description panel" : "Hide description panel"
+              }
+              title={effectiveDescCollapsed ? "Show description" : "Hide description"}
+              onClick={handleToggleDescriptionPanel}
+            >
+              {effectiveDescCollapsed ? (
+                <PanelLeftOpen size={15} aria-hidden="true" />
+              ) : (
+                <PanelLeftClose size={15} aria-hidden="true" />
+              )}
+            </button>
+            <button
+              type="button"
+              className="practice-ws-icon-btn"
+              aria-pressed={!effectiveOutputCollapsed}
+              aria-label={effectiveOutputCollapsed ? "Show results panel" : "Hide results panel"}
+              title={
+                effectiveOutputCollapsed ? "Show test cases & results" : "Hide test cases & results"
+              }
+              onClick={handleToggleOutputPanel}
+            >
+              {effectiveOutputCollapsed ? (
+                <PanelBottomOpen size={15} aria-hidden="true" />
+              ) : (
+                <PanelBottomClose size={15} aria-hidden="true" />
+              )}
+            </button>
+          </div>
         </div>
 
-        <div className="practice-wb-controls">
-          <label className="practice-lang-select">
+        <div className="practice-ws-right">
+          <label className="practice-ws-lang">
             <span className="sr-only">Programming language</span>
             <select
               aria-label="Programming language"
@@ -529,75 +857,46 @@ export function PracticeWorkbench({
             </select>
           </label>
 
-          <div className="practice-font-controls" role="group" aria-label="Editor font size">
-            <button
-              type="button"
-              className="practice-tool-btn"
-              aria-label="Decrease font size"
-              disabled={preferences.fontSize <= MIN_EDITOR_FONT_SIZE}
-              onClick={() => updatePreferences({ fontSize: preferences.fontSize - 1 })}
-            >
-              <Minus size={14} aria-hidden="true" />
-            </button>
-            <span className="practice-font-value" aria-live="polite">
-              {preferences.fontSize}px
-            </span>
-            <button
-              type="button"
-              className="practice-tool-btn"
-              aria-label="Increase font size"
-              disabled={preferences.fontSize >= MAX_EDITOR_FONT_SIZE}
-              onClick={() => updatePreferences({ fontSize: preferences.fontSize + 1 })}
-            >
-              <Plus size={14} aria-hidden="true" />
-            </button>
-          </div>
+          {!executionAvailability.enabled ? (
+            <div ref={execStatusWrapRef} className="practice-ws-popover-wrap">
+              <button
+                type="button"
+                className="practice-ws-status-pill"
+                aria-label="Execution disabled status"
+                aria-expanded={execInfoOpen}
+                aria-controls="execution-disabled-popover"
+                onClick={() => setExecInfoOpen((open) => !open)}
+              >
+                <Info size={13} aria-hidden="true" />
+                <span>Execution off</span>
+              </button>
+              <span id="execution-disabled-note" className="sr-only">
+                Execution disabled: {executionAvailability.message} Run Code and Submit Code are
+                disabled so no unexecutable jobs are queued.
+              </span>
+              {execInfoOpen && (
+                <div
+                  id="execution-disabled-popover"
+                  className="practice-ws-popover practice-ws-popover--info"
+                  role="status"
+                >
+                  <strong>Execution disabled</strong>
+                  <p>
+                    {executionAvailability.message} Run Code and Submit Code stay disabled so no
+                    unexecutable jobs are queued. You can still write code, switch languages, save
+                    drafts, and inspect public test cases.
+                  </p>
+                </div>
+              )}
+            </div>
+          ) : executionAvailability.isSimulated ? (
+            <SimulatedBadge />
+          ) : null}
 
-          <button
-            type="button"
-            className="practice-tool-btn"
-            aria-expanded={prefsOpen}
-            aria-controls="editor-preferences-panel"
-            onClick={() => setPrefsOpen((open) => !open)}
-          >
-            <SlidersHorizontal size={15} aria-hidden="true" />
-            <span className="practice-tool-label">Preferences</span>
-          </button>
-
-          <button
-            type="button"
-            className="practice-tool-btn"
-            disabled={!dirty}
-            title={
-              dirty
-                ? `Reset ${LANGUAGE_EXECUTION_SPECS[language].label} code to starter template`
-                : "Code matches the starter template"
-            }
-            onClick={() => setResetDialogOpen(true)}
-          >
-            <RotateCcw size={15} aria-hidden="true" />
-            <span className="practice-tool-label">Reset</span>
-          </button>
-
-          <button
-            type="button"
-            className="practice-tool-btn"
-            aria-pressed={fullscreen}
-            aria-label={fullscreen ? "Exit fullscreen workbench" : "Enter fullscreen workbench"}
-            onClick={() => setFullscreen((f) => !f)}
-          >
-            {fullscreen ? (
-              <Minimize2 size={15} aria-hidden="true" />
-            ) : (
-              <Maximize2 size={15} aria-hidden="true" />
-            )}
-            <span className="practice-tool-label">{fullscreen ? "Exit" : "Fullscreen"}</span>
-          </button>
-
-          <div className="practice-exec-actions">
+          <div className="practice-ws-exec">
             <Button
               variant="secondary"
-              className="practice-action-btn"
+              className="practice-ws-action"
               disabled={!executionAvailability.enabled || activeExecutionInFlight}
               data-loading={pendingAction === "run" ? "true" : undefined}
               aria-busy={pendingAction === "run" ? "true" : undefined}
@@ -606,13 +905,13 @@ export function PracticeWorkbench({
               }
               onClick={() => void executeCode("run")}
             >
-              <Play size={15} aria-hidden="true" />
-              <span>{pendingAction === "run" ? "Running…" : "Run Code"}</span>
+              <Play size={14} aria-hidden="true" />
+              <span>{pendingAction === "run" ? "Running…" : "Run"}</span>
             </Button>
 
             <Button
               variant="primary"
-              className="practice-action-btn"
+              className="practice-ws-action"
               disabled={!executionAvailability.enabled || activeExecutionInFlight}
               data-loading={pendingAction === "submit" ? "true" : undefined}
               aria-busy={pendingAction === "submit" ? "true" : undefined}
@@ -621,87 +920,215 @@ export function PracticeWorkbench({
               }
               onClick={() => void executeCode("submit")}
             >
-              <Send size={15} aria-hidden="true" />
-              <span>{pendingAction === "submit" ? "Submitting…" : "Submit Code"}</span>
+              <Send size={14} aria-hidden="true" />
+              <span>{pendingAction === "submit" ? "Submitting…" : "Submit"}</span>
             </Button>
+          </div>
+
+          <div className="practice-ws-utility">
+            <button
+              type="button"
+              className="practice-ws-tool practice-desktop-only"
+              aria-pressed={editorFocusMode}
+              aria-label={editorFocusMode ? "Exit editor focus mode" : "Editor focus mode"}
+              title={editorFocusMode ? "Exit editor focus (Esc)" : "Focus editor only"}
+              onClick={() => setEditorFocusMode((f) => !f)}
+            >
+              <Focus size={14} aria-hidden="true" />
+              <span className="practice-ws-tool-label">
+                {editorFocusMode ? "Exit Focus" : "Focus"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="practice-ws-tool"
+              aria-pressed={isNativeFullscreen}
+              aria-label={isNativeFullscreen ? "Exit Fullscreen" : "Enter Fullscreen"}
+              title={
+                isNativeFullscreen ? "Exit browser fullscreen (Esc)" : "Enter browser fullscreen"
+              }
+              onClick={() => void handleToggleNativeFullscreen()}
+            >
+              {isNativeFullscreen ? (
+                <Minimize2 size={14} aria-hidden="true" />
+              ) : (
+                <Maximize2 size={14} aria-hidden="true" />
+              )}
+              <span className="practice-ws-tool-label">
+                {isNativeFullscreen ? "Exit Fullscreen" : "Fullscreen"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="practice-ws-icon-btn theme-toggle"
+              aria-label="Toggle color theme"
+              title="Toggle dark / light theme"
+              onClick={toggleTheme}
+            >
+              <span className="to-light">
+                <Sun size={15} aria-hidden="true" />
+                <span className="sr-only">Switch to light mode</span>
+              </span>
+              <span className="to-dark">
+                <Moon size={15} aria-hidden="true" />
+                <span className="sr-only">Switch to dark mode</span>
+              </span>
+            </button>
+
+            <div ref={settingsWrapRef} className="practice-ws-popover-wrap">
+              <button
+                type="button"
+                className="practice-ws-icon-btn"
+                aria-expanded={settingsOpen}
+                aria-controls="editor-settings-menu"
+                aria-label="Workspace settings"
+                title="Editor & workspace settings"
+                onClick={() => setSettingsOpen((open) => !open)}
+              >
+                <SlidersHorizontal size={15} aria-hidden="true" />
+              </button>
+
+              {settingsOpen && (
+                <section
+                  id="editor-settings-menu"
+                  className="practice-ws-popover practice-ws-settings-menu"
+                  aria-label="Workspace settings"
+                >
+                  <div className="practice-settings-row">
+                    <span>Font size</span>
+                    <div
+                      className="practice-font-controls"
+                      role="group"
+                      aria-label="Editor font size"
+                    >
+                      <button
+                        type="button"
+                        className="practice-tool-btn"
+                        aria-label="Decrease font size"
+                        disabled={preferences.fontSize <= MIN_EDITOR_FONT_SIZE}
+                        onClick={() => updatePreferences({ fontSize: preferences.fontSize - 1 })}
+                      >
+                        <Minus size={13} aria-hidden="true" />
+                      </button>
+                      <span className="practice-font-value" aria-live="polite">
+                        {preferences.fontSize}px
+                      </span>
+                      <button
+                        type="button"
+                        className="practice-tool-btn"
+                        aria-label="Increase font size"
+                        disabled={preferences.fontSize >= MAX_EDITOR_FONT_SIZE}
+                        onClick={() => updatePreferences({ fontSize: preferences.fontSize + 1 })}
+                      >
+                        <Plus size={13} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="practice-settings-row">
+                    <span>Tab size</span>
+                    <div className="practice-pref-toggle" role="group" aria-label="Tab size">
+                      {([2, 4] as const).map((size) => (
+                        <button
+                          key={size}
+                          type="button"
+                          aria-pressed={preferences.tabSize === size}
+                          onClick={() => updatePreferences({ tabSize: size })}
+                        >
+                          {size}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="practice-settings-row">
+                    <span>Word wrap</span>
+                    <button
+                      type="button"
+                      className="practice-pref-pill"
+                      aria-pressed={preferences.wordWrap === "on"}
+                      onClick={() =>
+                        updatePreferences({
+                          wordWrap: preferences.wordWrap === "on" ? "off" : "on",
+                        })
+                      }
+                    >
+                      {preferences.wordWrap === "on" ? "On" : "Off"}
+                    </button>
+                  </div>
+
+                  <div className="practice-settings-row">
+                    <span>Minimap</span>
+                    <button
+                      type="button"
+                      className="practice-pref-pill"
+                      aria-pressed={preferences.minimap}
+                      onClick={() => updatePreferences({ minimap: !preferences.minimap })}
+                    >
+                      {preferences.minimap ? "On" : "Off"}
+                    </button>
+                  </div>
+
+                  <div className="practice-settings-row">
+                    <span>Auto fullscreen on open</span>
+                    <button
+                      type="button"
+                      className="practice-pref-pill"
+                      aria-pressed={preferences.autoFullscreen}
+                      onClick={() =>
+                        updatePreferences({ autoFullscreen: !preferences.autoFullscreen })
+                      }
+                    >
+                      {preferences.autoFullscreen ? "On" : "Off"}
+                    </button>
+                  </div>
+
+                  <div className="practice-settings-divider" />
+
+                  <div className="practice-settings-row">
+                    <span>Panel layout</span>
+                    <button
+                      type="button"
+                      className="practice-pref-pill"
+                      onClick={() => {
+                        setEditorFocusMode(false);
+                        updateLayout(DEFAULT_WORKBENCH_LAYOUT);
+                      }}
+                    >
+                      Reset 35 / 65
+                    </button>
+                  </div>
+
+                  <div className="practice-settings-shortcuts">
+                    <span>
+                      <code>Ctrl/Cmd+S</code> Save · <code>Ctrl/Cmd+Enter</code> Run ·{" "}
+                      <code>Ctrl/Cmd+Shift+Enter</code> Submit · <code>Ctrl+Shift+M</code> Tab focus
+                      · <code>Esc</code> Exit focus/fullscreen
+                    </span>
+                  </div>
+
+                  <div className="practice-settings-divider" />
+
+                  <div className="practice-settings-account">
+                    <Link
+                      href="/dashboard"
+                      className="practice-settings-link"
+                      onClick={() => {
+                        void exitBrowserFullscreen();
+                      }}
+                    >
+                      Dashboard
+                    </Link>
+                    <SignOutButton className="practice-ws-signout" />
+                  </div>
+                </section>
+              )}
+            </div>
           </div>
         </div>
       </div>
-
-      {prefsOpen && (
-        <section
-          id="editor-preferences-panel"
-          className="practice-prefs-bar"
-          aria-label="Editor preferences"
-        >
-          <div className="practice-pref-item">
-            <span>Tab size</span>
-            <div className="practice-pref-toggle" role="group" aria-label="Tab size">
-              {([2, 4] as const).map((size) => (
-                <button
-                  key={size}
-                  type="button"
-                  aria-pressed={preferences.tabSize === size}
-                  onClick={() => updatePreferences({ tabSize: size })}
-                >
-                  {size} spaces
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="practice-pref-item">
-            <span>Word wrap</span>
-            <button
-              type="button"
-              className="practice-pref-pill"
-              aria-pressed={preferences.wordWrap === "on"}
-              onClick={() =>
-                updatePreferences({ wordWrap: preferences.wordWrap === "on" ? "off" : "on" })
-              }
-            >
-              {preferences.wordWrap === "on" ? "On" : "Off"}
-            </button>
-          </div>
-
-          <div className="practice-pref-item">
-            <span>Minimap</span>
-            <button
-              type="button"
-              className="practice-pref-pill"
-              aria-pressed={preferences.minimap}
-              onClick={() => updatePreferences({ minimap: !preferences.minimap })}
-            >
-              {preferences.minimap ? "On" : "Off"}
-            </button>
-          </div>
-
-          <span className="practice-pref-shortcuts">
-            Shortcuts: <code>Ctrl/Cmd+Enter</code> Run · <code>Ctrl/Cmd+Shift+Enter</code> Submit ·{" "}
-            <code>Ctrl+Shift+M</code> toggle Tab focus
-          </span>
-        </section>
-      )}
-
-      {!executionAvailability.enabled && (
-        <div id="execution-disabled-note" className="practice-wb-status-bar" role="status">
-          <Info size={15} aria-hidden="true" />
-          <span>
-            <strong>Execution disabled:</strong> {executionAvailability.message} Run Code and Submit
-            Code are disabled so no unexecutable jobs are queued.
-          </span>
-        </div>
-      )}
-
-      {executionAvailability.enabled && executionAvailability.isSimulated && (
-        <div className="practice-wb-status-bar" data-variant="simulated" role="status">
-          <SimulatedBadge />
-          <span>
-            Development mock execution active — verdicts are simulated and never genuine sandbox
-            execution results.
-          </span>
-        </div>
-      )}
 
       <div className="practice-mobile-tabs" role="tablist" aria-label="Workbench panels">
         {(
@@ -726,90 +1153,238 @@ export function PracticeWorkbench({
       <div
         ref={workbenchGridRef}
         className="practice-wb-grid"
-        style={{ "--practice-left-pct": `${leftWidthPct}%` } as React.CSSProperties}
+        style={{ "--practice-left-pct": `${layout.leftWidthPct}%` } as React.CSSProperties}
       >
+        {effectiveDescCollapsed && (
+          <div className="practice-collapsed-rail practice-desktop-only">
+            <button
+              type="button"
+              className="practice-rail-btn"
+              aria-label="Expand problem description panel"
+              title="Show description"
+              onClick={handleToggleDescriptionPanel}
+            >
+              <PanelLeftOpen size={15} aria-hidden="true" />
+              <span>Problem</span>
+            </button>
+          </div>
+        )}
+
         <section className="practice-pane practice-pane--problem" aria-label="Problem description">
           <ProblemStatement
             problem={problem}
             language={language}
+            onCollapse={handleToggleDescriptionPanel}
             onSelectSample={(index) => {
               setSelectedCaseIndex(index);
               setUseCustomInput(false);
-              setOutputTab("cases");
+              handleOpenOutputTab("cases");
               setMobilePane("results");
             }}
           />
         </section>
 
-        <div
-          role="separator"
-          tabIndex={0}
-          aria-orientation="vertical"
-          aria-label="Resize problem and editor panels"
-          aria-valuemin={24}
-          aria-valuemax={62}
-          aria-valuenow={leftWidthPct}
-          className="practice-splitter practice-splitter--vertical"
-          onPointerDown={startHorizontalResize}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowLeft") {
-              e.preventDefault();
-              setLeftWidthPct((v) => Math.max(24, v - 3));
-            } else if (e.key === "ArrowRight") {
-              e.preventDefault();
-              setLeftWidthPct((v) => Math.min(62, v + 3));
-            }
-          }}
-        />
+        {!effectiveDescCollapsed && (
+          <div
+            role="separator"
+            tabIndex={0}
+            aria-orientation="vertical"
+            aria-label="Resize problem and editor panels"
+            aria-valuemin={22}
+            aria-valuemax={55}
+            aria-valuenow={layout.leftWidthPct}
+            className="practice-splitter practice-splitter--vertical"
+            onPointerDown={startHorizontalResize}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowLeft") {
+                e.preventDefault();
+                updateLayout({ leftWidthPct: layout.leftWidthPct - 3 });
+              } else if (e.key === "ArrowRight") {
+                e.preventDefault();
+                updateLayout({ leftWidthPct: layout.leftWidthPct + 3 });
+              }
+            }}
+          />
+        )}
 
         <div
           ref={rightColumnRef}
           className="practice-wb-right"
-          style={{ "--practice-editor-pct": `${editorHeightPct}%` } as React.CSSProperties}
+          style={{ "--practice-editor-pct": `${layout.editorHeightPct}%` } as React.CSSProperties}
         >
           <section className="practice-pane practice-pane--editor" aria-label="Code editor">
             <div className="practice-pane-header">
-              <span className="practice-file-pill">
-                <TerminalSquare size={14} aria-hidden="true" />
-                {LANGUAGE_EXECUTION_SPECS[language].sourceFileName}
-                {dirty && <span className="practice-dirty-tag">Modified</span>}
-              </span>
-              <span className="practice-editor-hint">
-                In-session buffer · Switching languages preserves edits
-              </span>
+              <div className="practice-editor-meta">
+                <span className="practice-file-pill">
+                  <TerminalSquare size={13} aria-hidden="true" />
+                  {LANGUAGE_EXECUTION_SPECS[language].sourceFileName}
+                  {dirty && <span className="practice-dirty-tag">Modified</span>}
+                </span>
+
+                <button
+                  type="button"
+                  className="practice-editor-reset-btn"
+                  disabled={!dirty && currentRevision === null}
+                  title={
+                    dirty || currentRevision !== null
+                      ? `Reset ${LANGUAGE_EXECUTION_SPECS[language].label} draft to starter template`
+                      : "Code matches the starter template"
+                  }
+                  onClick={() => setResetDialogOpen(true)}
+                >
+                  <RotateCcw size={12} aria-hidden="true" />
+                  <span>Reset</span>
+                </button>
+              </div>
+
+              <div className="practice-draft-status" role="status" aria-live="polite">
+                {currentSaveStatus === "saving" ? (
+                  <span className="practice-save-pill" data-state="saving">
+                    <Loader2 size={12} className="practice-spin" aria-hidden="true" />
+                    <span>Saving…</span>
+                  </span>
+                ) : currentSaveStatus === "saved" ? (
+                  <span className="practice-save-pill" data-state="saved">
+                    <Cloud size={12} aria-hidden="true" />
+                    <span>
+                      Saved
+                      {currentLastSavedAt ? ` · ${formatTimestamp(currentLastSavedAt)}` : ""}
+                      {currentRevision !== null ? ` (rev ${currentRevision})` : ""}
+                    </span>
+                  </span>
+                ) : currentSaveStatus === "offline" ? (
+                  <span className="practice-save-pill" data-state="offline">
+                    <CloudOff size={12} aria-hidden="true" />
+                    <span>Offline · saved locally</span>
+                  </span>
+                ) : currentSaveStatus === "conflict" ? (
+                  <span className="practice-save-pill" data-state="conflict">
+                    <AlertTriangle size={12} aria-hidden="true" />
+                    <span>Draft conflict</span>
+                  </span>
+                ) : currentSaveStatus === "failed" ? (
+                  <span className="practice-save-pill" data-state="failed">
+                    <AlertTriangle size={12} aria-hidden="true" />
+                    <span>Save failed</span>
+                    <button
+                      type="button"
+                      className="practice-retry-save-btn"
+                      onClick={() => void drafts.saveNow(language)}
+                    >
+                      <RefreshCw size={11} aria-hidden="true" />
+                      <span>Retry</span>
+                    </button>
+                  </span>
+                ) : (
+                  <span className="practice-save-pill" data-state="idle">
+                    <Cloud size={12} aria-hidden="true" />
+                    <span>Starter template</span>
+                  </span>
+                )}
+              </div>
             </div>
+
+            {drafts.storageWarning && (
+              <div className="practice-draft-banner" data-variant="warning" role="status">
+                <Info size={14} aria-hidden="true" />
+                <span>{drafts.storageWarning}</span>
+              </div>
+            )}
+
+            {currentSaveError && currentSaveStatus === "failed" && (
+              <div className="practice-draft-banner" data-variant="error" role="alert">
+                <AlertTriangle size={14} aria-hidden="true" />
+                <span>{currentSaveError}</span>
+                <button
+                  type="button"
+                  className="practice-banner-btn"
+                  onClick={() => void drafts.saveNow(language)}
+                >
+                  Retry save
+                </button>
+              </div>
+            )}
+
+            {currentConflict && (
+              <div className="practice-conflict-banner" role="alert">
+                <div className="practice-conflict-copy">
+                  <AlertTriangle size={16} aria-hidden="true" />
+                  <div>
+                    <strong>
+                      {currentConflict.reason === "cross_tab_conflict"
+                        ? "Another tab updated this draft."
+                        : "A newer draft exists on the server."}
+                    </strong>{" "}
+                    <span>
+                      {currentConflict.serverRevision !== null
+                        ? `Server is at rev ${currentConflict.serverRevision}${
+                            currentConflict.serverUpdatedAt
+                              ? ` (${formatTimestamp(currentConflict.serverUpdatedAt)})`
+                              : ""
+                          }.`
+                        : "The draft was reset to starter code elsewhere."}{" "}
+                      Your edits are kept in this editor until you choose.
+                    </span>
+                  </div>
+                </div>
+                <div className="practice-conflict-actions">
+                  <button
+                    type="button"
+                    className="practice-banner-btn"
+                    onClick={() => drafts.resolveConflictLoadServer(language)}
+                  >
+                    {currentConflict.serverRevision !== null
+                      ? `Load server (rev ${currentConflict.serverRevision})`
+                      : "Load starter code"}
+                  </button>
+                  <button
+                    type="button"
+                    className="practice-banner-btn practice-banner-btn--accent"
+                    onClick={() => void drafts.resolveConflictKeepLocal(language)}
+                  >
+                    Keep my local edits
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="practice-editor-body">
               <MonacoCodeEditor
                 language={language}
                 value={currentCode}
                 preferences={preferences}
+                diagnostics={diagnostics}
+                revealLocation={revealLocation}
                 onChange={handleCodeChange}
                 onRunShortcut={() => void executeCode("run")}
                 onSubmitShortcut={() => void executeCode("submit")}
+                onSaveShortcut={() => void drafts.saveNow(language)}
               />
             </div>
           </section>
 
-          <div
-            role="separator"
-            tabIndex={0}
-            aria-orientation="horizontal"
-            aria-label="Resize editor and output panels"
-            aria-valuemin={30}
-            aria-valuemax={78}
-            aria-valuenow={editorHeightPct}
-            className="practice-splitter practice-splitter--horizontal"
-            onPointerDown={startVerticalResize}
-            onKeyDown={(e) => {
-              if (e.key === "ArrowUp") {
-                e.preventDefault();
-                setEditorHeightPct((v) => Math.max(30, v - 4));
-              } else if (e.key === "ArrowDown") {
-                e.preventDefault();
-                setEditorHeightPct((v) => Math.min(78, v + 4));
-              }
-            }}
-          />
+          {!effectiveOutputCollapsed && (
+            <div
+              role="separator"
+              tabIndex={0}
+              aria-orientation="horizontal"
+              aria-label="Resize editor and output panels"
+              aria-valuemin={30}
+              aria-valuemax={82}
+              aria-valuenow={layout.editorHeightPct}
+              className="practice-splitter practice-splitter--horizontal"
+              onPointerDown={startVerticalResize}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  updateLayout({ editorHeightPct: layout.editorHeightPct - 4 });
+                } else if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  updateLayout({ editorHeightPct: layout.editorHeightPct + 4 });
+                }
+              }}
+            />
+          )}
 
           <section
             className="practice-pane practice-pane--output"
@@ -820,7 +1395,7 @@ export function PracticeWorkbench({
                 type="button"
                 role="tab"
                 aria-selected={outputTab === "cases"}
-                onClick={() => setOutputTab("cases")}
+                onClick={() => handleOpenOutputTab("cases")}
               >
                 Test Cases
               </button>
@@ -828,7 +1403,7 @@ export function PracticeWorkbench({
                 type="button"
                 role="tab"
                 aria-selected={outputTab === "results"}
-                onClick={() => setOutputTab("results")}
+                onClick={() => handleOpenOutputTab("results")}
               >
                 Results
                 {activeSubmission && (
@@ -839,9 +1414,9 @@ export function PracticeWorkbench({
                 type="button"
                 role="tab"
                 aria-selected={outputTab === "history"}
-                onClick={() => setOutputTab("history")}
+                onClick={() => handleOpenOutputTab("history")}
               >
-                <History size={14} aria-hidden="true" />
+                <History size={13} aria-hidden="true" />
                 Submissions ({submissions.length})
               </button>
 
@@ -849,19 +1424,35 @@ export function PracticeWorkbench({
                 <span className="practice-sync-chip" data-mode={transportMode}>
                   {transportMode === "realtime" ? (
                     <>
-                      <Radio size={13} aria-hidden="true" /> Live
+                      <Radio size={12} aria-hidden="true" /> Live
                     </>
                   ) : transportMode === "fallback" ? (
                     <>
-                      <WifiOff size={13} aria-hidden="true" /> HTTP sync
+                      <WifiOff size={12} aria-hidden="true" /> HTTP sync
                     </>
                   ) : (
                     <>
-                      <Clock size={13} aria-hidden="true" /> Connecting
+                      <Clock size={12} aria-hidden="true" /> Connecting
                     </>
                   )}
                 </span>
               )}
+
+              <button
+                type="button"
+                className="practice-pane-icon-btn practice-output-collapse-btn practice-desktop-only"
+                aria-label={
+                  effectiveOutputCollapsed ? "Expand results panel" : "Collapse results panel"
+                }
+                title={effectiveOutputCollapsed ? "Expand results" : "Collapse results"}
+                onClick={handleToggleOutputPanel}
+              >
+                {effectiveOutputCollapsed ? (
+                  <ChevronUp size={15} aria-hidden="true" />
+                ) : (
+                  <ChevronDown size={15} aria-hidden="true" />
+                )}
+              </button>
             </div>
 
             <div className="practice-output-body">
@@ -899,7 +1490,7 @@ export function PracticeWorkbench({
                       </label>
                       <textarea
                         id="practice-custom-stdin"
-                        rows={5}
+                        rows={4}
                         value={customInput}
                         onChange={(e) => setCustomInput(e.target.value)}
                         placeholder="Enter custom input for Run Code…"
@@ -933,21 +1524,18 @@ export function PracticeWorkbench({
               {outputTab === "results" && (
                 <div className="practice-results-panel" aria-live="polite">
                   {!executionAvailability.enabled && (
-                    <div className="practice-notice" role="status">
-                      <Info size={17} aria-hidden="true" />
-                      <div>
+                    <div className="practice-notice practice-notice--compact" role="status">
+                      <Info size={15} aria-hidden="true" />
+                      <span>
                         <strong>Code execution is currently disabled.</strong>{" "}
-                        <span>
-                          {executionAvailability.message} You can still write code, switch
-                          languages, and inspect public test cases.
-                        </span>
-                      </div>
+                        {executionAvailability.message}
+                      </span>
                     </div>
                   )}
 
                   {actionError && (
                     <div className="practice-error-banner" role="alert">
-                      <AlertTriangle size={16} aria-hidden="true" />
+                      <AlertTriangle size={15} aria-hidden="true" />
                       <span>{actionError}</span>
                     </div>
                   )}
@@ -969,13 +1557,13 @@ export function PracticeWorkbench({
                         </div>
                         <div className="practice-result-metrics">
                           <span>
-                            <Clock size={14} aria-hidden="true" />
+                            <Clock size={13} aria-hidden="true" />
                             {activeSubmission.runtimeMs !== null
                               ? `${activeSubmission.runtimeMs} ms`
                               : "—"}
                           </span>
                           <span>
-                            <Cpu size={14} aria-hidden="true" />
+                            <Cpu size={13} aria-hidden="true" />
                             {formatMemory(activeSubmission.memoryKb)}
                           </span>
                         </div>
@@ -997,6 +1585,34 @@ export function PracticeWorkbench({
                         </p>
                       ) : (
                         <>
+                          {diagnostics.length > 0 && (
+                            <div className="practice-diag-list-block">
+                              <span className="practice-io-label">
+                                Diagnostics ({diagnostics.length}) — click to jump in editor
+                              </span>
+                              <ul className="practice-diag-list">
+                                {diagnostics.map((diag) => (
+                                  <li key={diag.id}>
+                                    <button
+                                      type="button"
+                                      className="practice-diag-item"
+                                      data-severity={diag.severity}
+                                      onClick={() => handleJumpToDiagnostic(diag)}
+                                    >
+                                      <span className="practice-diag-loc">
+                                        Ln {diag.line}, Col {diag.column}
+                                      </span>
+                                      <span className="practice-diag-msg">
+                                        {diag.caseLabel ? `[${diag.caseLabel}] ` : ""}
+                                        {diag.message}
+                                      </span>
+                                    </button>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+
                           {activeSubmission.compileOutput && (
                             <div className="practice-diag-block">
                               <span className="practice-io-label">Compiler diagnostics</span>
@@ -1008,7 +1624,7 @@ export function PracticeWorkbench({
 
                           {activeSubmission.totalCount > 0 && (
                             <p className="practice-pass-summary">
-                              <CheckCircle2 size={15} aria-hidden="true" />
+                              <CheckCircle2 size={14} aria-hidden="true" />
                               <span>
                                 Passed <strong>{activeSubmission.passedCount}</strong> of{" "}
                                 <strong>{activeSubmission.totalCount}</strong> test{" "}
@@ -1019,7 +1635,7 @@ export function PracticeWorkbench({
 
                           {activeSubmission.hiddenSummary.total > 0 && (
                             <div className="practice-hidden-summary">
-                              <Lock size={14} aria-hidden="true" />
+                              <Lock size={13} aria-hidden="true" />
                               <span>
                                 Hidden tests:{" "}
                                 <strong>{activeSubmission.hiddenSummary.passed}</strong> /{" "}
@@ -1045,27 +1661,36 @@ export function PracticeWorkbench({
                                       isSimulated={activeSubmission.isSimulated}
                                     />
                                   </div>
-                                  <div className="practice-io-grid">
+                                  <div className="practice-case-io-stack">
                                     {tc.input !== null && (
                                       <div>
                                         <span className="practice-io-label">Input</span>
                                         <pre className="practice-io-pre">{tc.input.trimEnd()}</pre>
                                       </div>
                                     )}
-                                    {tc.expectedOutput !== null && (
-                                      <div>
-                                        <span className="practice-io-label">Expected</span>
-                                        <pre className="practice-io-pre">
-                                          {tc.expectedOutput.trimEnd()}
-                                        </pre>
-                                      </div>
-                                    )}
-                                    {tc.stdout !== null && (
-                                      <div>
-                                        <span className="practice-io-label">Actual output</span>
-                                        <pre className="practice-io-pre">
-                                          {tc.stdout.trimEnd() || "(empty)"}
-                                        </pre>
+                                    {tc.expectedOutput !== null && tc.stdout !== null ? (
+                                      <OutputDiffView
+                                        expectedOutput={tc.expectedOutput}
+                                        actualOutput={tc.stdout}
+                                      />
+                                    ) : (
+                                      <div className="practice-io-grid">
+                                        {tc.expectedOutput !== null && (
+                                          <div>
+                                            <span className="practice-io-label">Expected</span>
+                                            <pre className="practice-io-pre">
+                                              {tc.expectedOutput.trimEnd()}
+                                            </pre>
+                                          </div>
+                                        )}
+                                        {tc.stdout !== null && (
+                                          <div>
+                                            <span className="practice-io-label">Actual output</span>
+                                            <pre className="practice-io-pre">
+                                              {tc.stdout.trimEnd() || "(empty)"}
+                                            </pre>
+                                          </div>
+                                        )}
                                       </div>
                                     )}
                                     {tc.stderr && (
@@ -1081,6 +1706,58 @@ export function PracticeWorkbench({
                               ))}
                             </div>
                           )}
+
+                          <div className="practice-snapshot-box">
+                            <div className="practice-snapshot-head">
+                              <button
+                                type="button"
+                                className="practice-snapshot-toggle"
+                                aria-expanded={snapshotExpanded}
+                                onClick={() => setSnapshotExpanded((open) => !open)}
+                              >
+                                <Code2 size={14} aria-hidden="true" />
+                                <span>
+                                  Submitted code snapshot (read-only · v
+                                  {activeSubmission.problemVersion})
+                                </span>
+                              </button>
+                              <div className="practice-snapshot-actions">
+                                <button
+                                  type="button"
+                                  className="practice-banner-btn"
+                                  onClick={() =>
+                                    void handleCopySubmissionSnapshot(activeSubmission)
+                                  }
+                                >
+                                  {copiedSnapshotId === activeSubmission.id ? (
+                                    <>
+                                      <Check size={12} aria-hidden="true" />
+                                      <span>Copied</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy size={12} aria-hidden="true" />
+                                      <span>Copy</span>
+                                    </>
+                                  )}
+                                </button>
+                                {problem.supportedLanguages.includes(activeSubmission.language) && (
+                                  <button
+                                    type="button"
+                                    className="practice-banner-btn"
+                                    onClick={() => handleRequestLoadSnapshot(activeSubmission)}
+                                  >
+                                    Load into editor
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            {snapshotExpanded && (
+                              <pre className="practice-io-pre practice-snapshot-code">
+                                {activeSubmission.sourceCode}
+                              </pre>
+                            )}
+                          </div>
                         </>
                       )}
                     </div>
@@ -1149,17 +1826,58 @@ export function PracticeWorkbench({
         <Dialog
           title={`Reset ${LANGUAGE_EXECUTION_SPECS[language].label} code?`}
           descriptionId="reset-code-desc"
-          onDismiss={() => setResetDialogOpen(false)}
+          onDismiss={() => {
+            if (!resetPending) setResetDialogOpen(false);
+          }}
           confirmation={{
             continueLabel: "Keep my code",
-            leaveLabel: "Reset to starter code",
-            onLeave: handleConfirmReset,
+            leaveLabel: resetPending ? "Resetting…" : "Reset to starter code",
+            onLeave: () => void handleConfirmReset(),
           }}
         >
           <p id="reset-code-desc">
-            This will replace your current {LANGUAGE_EXECUTION_SPECS[language].label} buffer with
-            the default starter template for <strong>{problem.title}</strong>. Your in-session code
-            in other languages will not be affected.
+            This will replace your current {LANGUAGE_EXECUTION_SPECS[language].label} draft (both
+            locally and saved to your account) with the default starter template for{" "}
+            <strong>{problem.title}</strong>. Your drafts in other languages and past submission
+            snapshots will not be affected.
+          </p>
+        </Dialog>
+      )}
+
+      {restoreSnapshotConfirm && (
+        <Dialog
+          title="Load submitted snapshot into editor?"
+          descriptionId="load-snapshot-desc"
+          onDismiss={() => setRestoreSnapshotConfirm(null)}
+          confirmation={{
+            continueLabel: "Keep current draft",
+            leaveLabel: "Load snapshot",
+            onLeave: handleConfirmLoadSnapshot,
+          }}
+        >
+          <p id="load-snapshot-desc">
+            Loading this read-only submission snapshot will replace your current{" "}
+            <strong>{LANGUAGE_EXECUTION_SPECS[restoreSnapshotConfirm.language].label}</strong>{" "}
+            editor buffer. The historical submission snapshot itself remains immutable.
+          </p>
+        </Dialog>
+      )}
+
+      {drafts.pendingSignOutPrompt && (
+        <Dialog
+          title="Sign out with unsynced local changes?"
+          descriptionId="signout-draft-desc"
+          onDismiss={drafts.cancelPendingSignOut}
+          confirmation={{
+            continueLabel: "Stay and keep local draft",
+            leaveLabel: "Sign out and discard unsaved edits",
+            onLeave: drafts.confirmSignOutDiscardUnsaved,
+          }}
+        >
+          <p id="signout-draft-desc">
+            Some edits could not be saved to your account yet (you may be offline or have an
+            unresolved draft conflict). For shared-browser privacy, signing out clears all local
+            browser drafts.
           </p>
         </Dialog>
       )}

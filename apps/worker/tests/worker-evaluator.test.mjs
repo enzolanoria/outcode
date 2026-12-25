@@ -116,10 +116,15 @@ test("deterministic mock worker engine restricts prod/public contexts and classi
     if (row.isHidden) {
       assert.equal(row.stdout, null);
       assert.equal(row.stderr, null);
+      assert.equal(row.runtimeMs, null);
+      assert.equal(row.memoryKb, null);
     } else {
       assert.ok(typeof row.stdout === "string" && row.stdout.length > 0);
     }
   }
+  // All hidden-bearing submissions suppress aggregate runtime/memory metrics (including accepted).
+  assert.equal(accepted.runtimeMs, null);
+  assert.equal(accepted.memoryKb, null);
 
   // Run without custom input: evaluates ONLY public cases (never hidden).
   const publicRun = await evaluateSubmissionWithEngine({
@@ -168,9 +173,9 @@ test("deterministic mock worker engine restricts prod/public contexts and classi
   assert.equal(hiddenFail.runtimeMs, null);
   assert.equal(hiddenFail.memoryKb, null);
   assert.equal(JSON.stringify(hiddenFail).includes("SECRET_HIDDEN_"), false);
-  // Accepted submissions and public runs still report aggregate runtime/memory.
-  assert.equal(typeof accepted.runtimeMs, "number");
-  assert.equal(typeof accepted.memoryKb, "number");
+  // Public-only runs still report exact aggregate runtime/memory, while all hidden-bearing submits omit them.
+  assert.equal(accepted.runtimeMs, null);
+  assert.equal(accepted.memoryKb, null);
   assert.equal(typeof publicRun.runtimeMs, "number");
   assert.equal(typeof publicRun.memoryKb, "number");
 

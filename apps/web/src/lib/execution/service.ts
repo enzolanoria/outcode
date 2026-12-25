@@ -176,6 +176,20 @@ const SUBMISSION_DETAIL_SELECT = {
   },
 } satisfies Prisma.SubmissionSelect;
 
+function sanitizeSubmissionMetrics(row: {
+  kind: string;
+  hiddenTotalCount: number;
+  runtimeMs: number | null;
+  memoryKb: number | null;
+}): { runtimeMs: number | null; memoryKb: number | null } {
+  // Suppress all hidden-derived aggregate runtime/memory metrics from client responses,
+  // including accepted submissions. Public-only `run` executions retain exact metrics.
+  if (row.kind === "submit" && row.hiddenTotalCount > 0) {
+    return { runtimeMs: null, memoryKb: null };
+  }
+  return { runtimeMs: row.runtimeMs, memoryKb: row.memoryKb };
+}
+
 function toSubmissionSnapshot(row: SubmissionDetailRow): SubmissionSnapshot {
   const meta = readExecutionMeta(row.evaluationConfig);
   const attemptCount = row.executionJob?.attemptCount ?? 0;
@@ -195,8 +209,7 @@ function toSubmissionSnapshot(row: SubmissionDetailRow): SubmissionSnapshot {
     };
   });
 
-  const redactHiddenMetrics =
-    row.kind === "submit" && row.hiddenTotalCount > 0 && row.verdict !== "accepted";
+  const metrics = sanitizeSubmissionMetrics(row);
 
   return {
     id: row.id,
@@ -206,6 +219,7 @@ function toSubmissionSnapshot(row: SubmissionDetailRow): SubmissionSnapshot {
     problemVersion: row.problemRevision.version,
     kind: row.kind as SubmissionKind,
     language: row.language as ExecutionLanguage,
+    sourceCode: row.sourceCode,
     status: row.status as SubmissionStatus,
     verdict: (row.verdict as SubmissionVerdict | null) ?? null,
     statusSeq: computeSubmissionStatusSeq(row.status as SubmissionStatus, attemptCount),
@@ -217,8 +231,8 @@ function toSubmissionSnapshot(row: SubmissionDetailRow): SubmissionSnapshot {
       total: row.hiddenTotalCount,
       passed: row.hiddenPassedCount,
     },
-    runtimeMs: redactHiddenMetrics ? null : row.runtimeMs,
-    memoryKb: redactHiddenMetrics ? null : row.memoryKb,
+    runtimeMs: metrics.runtimeMs,
+    memoryKb: metrics.memoryKb,
     compileOutput: row.compileOutput,
     customInput: row.kind === "run" ? row.customInput : null,
     publicCaseResults,
@@ -473,8 +487,7 @@ export async function listAuthorizedSubmissions(
 
   return rows.map((row) => {
     const meta = readExecutionMeta(row.evaluationConfig);
-    const redactHiddenMetrics =
-      row.kind === "submit" && row.hiddenTotalCount > 0 && row.verdict !== "accepted";
+    const metrics = sanitizeSubmissionMetrics(row);
     return {
       id: row.id,
       problemId: row.problemId,
@@ -497,8 +510,8 @@ export async function listAuthorizedSubmissions(
         total: row.hiddenTotalCount,
         passed: row.hiddenPassedCount,
       },
-      runtimeMs: redactHiddenMetrics ? null : row.runtimeMs,
-      memoryKb: redactHiddenMetrics ? null : row.memoryKb,
+      runtimeMs: metrics.runtimeMs,
+      memoryKb: metrics.memoryKb,
       createdAt: row.createdAt.toISOString(),
       completedAt: row.completedAt ? row.completedAt.toISOString() : null,
     };

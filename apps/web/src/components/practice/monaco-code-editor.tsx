@@ -28,6 +28,7 @@ import "monaco-editor/languages/definitions/python/register.js";
 import "monaco-editor/languages/definitions/cpp/register.js";
 import "monaco-editor/languages/definitions/javascript/register.js";
 import { LANGUAGE_EXECUTION_SPECS, type ExecutionLanguage } from "@/config/execution";
+import type { EditorDiagnostic } from "@/lib/execution/diagnostics";
 import type { EditorPreferences } from "@/lib/execution/workbench-state";
 
 type MonacoInstance = typeof MonacoTypes;
@@ -279,28 +280,42 @@ function readDocumentTheme(): "cherry-light" | "cherry-dark" {
   return document.documentElement.dataset.theme === "light" ? "cherry-light" : "cherry-dark";
 }
 
+export type MonacoRevealLocation = {
+  line: number;
+  column: number;
+  nonce: number;
+};
+
 export type MonacoCodeEditorProps = {
   language: ExecutionLanguage;
   value: string;
   preferences: EditorPreferences;
+  diagnostics?: readonly EditorDiagnostic[];
+  revealLocation?: MonacoRevealLocation | null;
   onChange: (nextValue: string) => void;
   onRunShortcut: () => void;
   onSubmitShortcut: () => void;
+  onSaveShortcut?: () => void;
 };
 
 export default function MonacoCodeEditor({
   language,
   value,
   preferences,
+  diagnostics = [],
+  revealLocation = null,
   onChange,
   onRunShortcut,
   onSubmitShortcut,
+  onSaveShortcut,
 }: MonacoCodeEditorProps) {
   configureLocalMonaco();
 
   const [theme, setTheme] = useState<"cherry-light" | "cherry-dark">(readDocumentTheme);
+  const [editorReady, setEditorReady] = useState(false);
   const runRef = useRef(onRunShortcut);
   const submitRef = useRef(onSubmitShortcut);
+  const saveRef = useRef(onSaveShortcut);
   const editorRef = useRef<MonacoTypes.editor.IStandaloneCodeEditor | null>(null);
 
   useEffect(() => {
@@ -310,6 +325,10 @@ export default function MonacoCodeEditor({
   useEffect(() => {
     submitRef.current = onSubmitShortcut;
   }, [onSubmitShortcut]);
+
+  useEffect(() => {
+    saveRef.current = onSaveShortcut;
+  }, [onSaveShortcut]);
 
   useEffect(() => {
     const syncTheme = () => setTheme(readDocumentTheme());
@@ -322,10 +341,63 @@ export default function MonacoCodeEditor({
     return () => observer.disconnect();
   }, []);
 
+  // Synchronize compiler/runtime diagnostics onto the active Monaco model safely.
+  useEffect(() => {
+    if (!editorReady) return;
+    const editor = editorRef.current;
+    const model = editor?.getModel();
+    if (!editor || !model) return;
+
+    const lineCount = Math.max(1, model.getLineCount());
+    const markers: MonacoTypes.editor.IMarkerData[] = diagnostics.map((diag) => {
+      const startLineNumber = Math.min(lineCount, Math.max(1, diag.line));
+      const lineMaxCol = Math.max(1, model.getLineMaxColumn(startLineNumber));
+      const startColumn = Math.min(lineMaxCol, Math.max(1, diag.column));
+      const endColumn = Math.min(lineMaxCol, startColumn + 1);
+      return {
+        severity:
+          diag.severity === "warning" ? monaco.MarkerSeverity.Warning : monaco.MarkerSeverity.Error,
+        message: diag.caseLabel ? `[${diag.caseLabel}] ${diag.message}` : diag.message,
+        source: diag.source === "compiler" ? "Compiler" : "Runtime",
+        startLineNumber,
+        startColumn,
+        endLineNumber: startLineNumber,
+        endColumn: Math.max(endColumn, lineMaxCol),
+      };
+    });
+
+    monaco.editor.setModelMarkers(model, "outcode-diagnostics", markers);
+
+    return () => {
+      if (!model.isDisposed()) {
+        monaco.editor.setModelMarkers(model, "outcode-diagnostics", []);
+      }
+    };
+  }, [diagnostics, editorReady, language]);
+
+  // Jump cursor & center viewport when user clicks a diagnostic location.
+  useEffect(() => {
+    if (!editorReady || !revealLocation) return;
+    const editor = editorRef.current;
+    const model = editor?.getModel();
+    if (!editor || !model) return;
+
+    const lineNumber = Math.min(
+      Math.max(1, model.getLineCount()),
+      Math.max(1, revealLocation.line),
+    );
+    const maxCol = Math.max(1, model.getLineMaxColumn(lineNumber));
+    const column = Math.min(maxCol, Math.max(1, revealLocation.column));
+    editor.revealPositionInCenter({ lineNumber, column });
+    editor.setPosition({ lineNumber, column });
+    editor.focus();
+  }, [editorReady, revealLocation]);
+
   const handleMount: OnMount = (editor, monacoInstance) => {
     editorRef.current = editor;
     registerCherryThemesAndCompletions(monacoInstance);
     monacoInstance.editor.setTheme(readDocumentTheme());
+    setEditorReady(true);
 
     editor.addCommand(monacoInstance.KeyMod.CtrlCmd | monacoInstance.KeyCode.Enter, () => {
       runRef.current();
@@ -336,6 +408,9 @@ export default function MonacoCodeEditor({
         submitRef.current();
       },
     );
+    editor.addCommand(monacoInstance.KeyMod.CtrlCmd | monacoInstance.KeyCode.KeyS, () => {
+      saveRef.current?.();
+    });
   };
 
   const monacoLanguage = LANGUAGE_EXECUTION_SPECS[language].monacoLanguage;

@@ -14,9 +14,18 @@ export type EditorPreferences = {
   tabSize: 2 | 4;
   wordWrap: "on" | "off";
   minimap: boolean;
+  autoFullscreen: boolean;
+};
+
+export type WorkbenchLayoutPreferences = {
+  leftWidthPct: number;
+  editorHeightPct: number;
+  descriptionCollapsed: boolean;
+  outputCollapsed: boolean;
 };
 
 export const EDITOR_PREFERENCES_KEY = "outcode-editor-prefs-v1";
+export const WORKBENCH_LAYOUT_KEY = "outcode-workbench-layout-v1";
 export const MIN_EDITOR_FONT_SIZE = 12;
 export const MAX_EDITOR_FONT_SIZE = 20;
 
@@ -25,7 +34,25 @@ export const DEFAULT_EDITOR_PREFERENCES: EditorPreferences = {
   tabSize: 4,
   wordWrap: "off",
   minimap: false,
+  autoFullscreen: true,
 };
+
+export const DEFAULT_WORKBENCH_LAYOUT: WorkbenchLayoutPreferences = {
+  leftWidthPct: 35,
+  editorHeightPct: 68,
+  descriptionCollapsed: false,
+  outputCollapsed: false,
+};
+
+export function clampLeftWidthPct(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_WORKBENCH_LAYOUT.leftWidthPct;
+  return Math.min(55, Math.max(22, Math.round(value)));
+}
+
+export function clampEditorHeightPct(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_WORKBENCH_LAYOUT.editorHeightPct;
+  return Math.min(82, Math.max(30, Math.round(value)));
+}
 
 export function clampFontSize(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_EDITOR_PREFERENCES.fontSize;
@@ -35,8 +62,13 @@ export function clampFontSize(value: number): number {
 export function resolveInitialExecutionLanguage(
   profileLanguage: string,
   supportedLanguages: readonly ExecutionLanguage[] = ["python", "cpp", "javascript"],
+  primaryTrackSlug?: string | null,
 ): ExecutionLanguage {
   const allowed = supportedLanguages.length > 0 ? supportedLanguages : (["python"] as const);
+  // BatStateU CC101 defaults to C++ while retaining other supported languages.
+  if (primaryTrackSlug === "cc101" && allowed.includes("cpp")) {
+    return "cpp";
+  }
   if (
     (profileLanguage === "python" ||
       profileLanguage === "cpp" ||
@@ -114,6 +146,10 @@ export function loadEditorPreferences(storage?: StorageLike | null): EditorPrefe
       tabSize: parsed.tabSize === 2 || parsed.tabSize === 4 ? parsed.tabSize : 4,
       wordWrap: parsed.wordWrap === "on" || parsed.wordWrap === "off" ? parsed.wordWrap : "off",
       minimap: typeof parsed.minimap === "boolean" ? parsed.minimap : false,
+      autoFullscreen:
+        typeof parsed.autoFullscreen === "boolean"
+          ? parsed.autoFullscreen
+          : DEFAULT_EDITOR_PREFERENCES.autoFullscreen,
     };
   } catch {
     return { ...DEFAULT_EDITOR_PREFERENCES };
@@ -127,6 +163,44 @@ export function saveEditorPreferences(
   if (!storage) return;
   try {
     storage.setItem(EDITOR_PREFERENCES_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage quota or private browsing errors cleanly.
+  }
+}
+
+export function loadWorkbenchLayout(storage?: StorageLike | null): WorkbenchLayoutPreferences {
+  if (!storage) return { ...DEFAULT_WORKBENCH_LAYOUT };
+  try {
+    const raw = storage.getItem(WORKBENCH_LAYOUT_KEY);
+    if (!raw) return { ...DEFAULT_WORKBENCH_LAYOUT };
+    const parsed = JSON.parse(raw) as Partial<WorkbenchLayoutPreferences>;
+    return {
+      leftWidthPct: clampLeftWidthPct(
+        typeof parsed.leftWidthPct === "number"
+          ? parsed.leftWidthPct
+          : DEFAULT_WORKBENCH_LAYOUT.leftWidthPct,
+      ),
+      editorHeightPct: clampEditorHeightPct(
+        typeof parsed.editorHeightPct === "number"
+          ? parsed.editorHeightPct
+          : DEFAULT_WORKBENCH_LAYOUT.editorHeightPct,
+      ),
+      descriptionCollapsed:
+        typeof parsed.descriptionCollapsed === "boolean" ? parsed.descriptionCollapsed : false,
+      outputCollapsed: typeof parsed.outputCollapsed === "boolean" ? parsed.outputCollapsed : false,
+    };
+  } catch {
+    return { ...DEFAULT_WORKBENCH_LAYOUT };
+  }
+}
+
+export function saveWorkbenchLayout(
+  layout: WorkbenchLayoutPreferences,
+  storage?: StorageLike | null,
+): void {
+  if (!storage) return;
+  try {
+    storage.setItem(WORKBENCH_LAYOUT_KEY, JSON.stringify(layout));
   } catch {
     // Ignore storage quota or private browsing errors cleanly.
   }
@@ -151,6 +225,30 @@ export function collectAvailableConcepts(
     }
   }
   return [...set].sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * Returns the distinct topics present in the selected lesson of a curriculum track
+ * (or across all lessons in the track when `selectedLessonSlug === "all"`).
+ */
+export function collectContextualTrackTopics(
+  track: PracticeLearningTrack | null,
+  selectedLessonSlug: string,
+  problemBySlug: ReadonlyMap<string, PracticeProblemLibraryItem>,
+): Array<{ slug: string; name: string }> {
+  if (!track) return [];
+  const seen = new Map<string, string>();
+  for (const mod of track.modules) {
+    if (selectedLessonSlug !== "all" && mod.slug !== selectedLessonSlug) continue;
+    for (const slug of mod.problemSlugs) {
+      const problem = problemBySlug.get(slug);
+      if (!problem) continue;
+      for (const topic of problem.topics) {
+        if (!seen.has(topic.slug)) seen.set(topic.slug, topic.name);
+      }
+    }
+  }
+  return [...seen.entries()].map(([slug, name]) => ({ slug, name }));
 }
 
 export function filterPracticeProblems(

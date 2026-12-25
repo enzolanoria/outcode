@@ -1,7 +1,11 @@
+import { CC101_CURRICULUM_MAPPINGS } from "./cc101";
 import type { LearningTrackDefinition, ProblemCurriculumMapping, TopicDefinition } from "./types";
 
 const RESEARCH_PREPARATION_NOTE =
   "Research-informed preparation aligned with CHED CMO No. 25 (s. 2015) and public study references — not an officially verified BatStateU BSCS syllabus. Track mappings are extensible and easy to revise.";
+
+const CC101_CURRICULUM_NOTE =
+  "Aligned to the 8-lesson BatStateU CC101 CodeChum C++ lesson sequence (Programming Fundamentals through Arrays). Defaults to C++ while retaining Python and JavaScript where appropriate; all content remains open without locks.";
 
 export const LEARNING_TRACKS: readonly LearningTrackDefinition[] = [
   {
@@ -37,37 +41,67 @@ export const LEARNING_TRACKS: readonly LearningTrackDefinition[] = [
     slug: "cc101",
     code: "CC101",
     title: "Programming Fundamentals",
-    subtitle: "Syntax, I/O, conditionals, loops, patterns, and arrays",
+    subtitle: "8-lesson C++ progression from output/input operations through 1D & 2D arrays",
     description:
-      "Reinforce first-semester programming concepts from basic variables and operators through control flow, nested loops, patterns, and 1D array manipulation.",
+      "Master first-semester C++ fundamentals in exact lesson order: Programming Fundamentals, Operators, Strings, Typecasting, Built-in Libraries, Selection Structures, Iterative Structures, and 1D/2D Arrays.",
     orderIndex: 1,
-    targetProblemCount: 60,
+    targetProblemCount: 73,
     status: "active",
-    curriculumNote: RESEARCH_PREPARATION_NOTE,
+    curriculumNote: CC101_CURRICULUM_NOTE,
     modules: [
       {
-        slug: "syntax-io-operators",
-        title: "Syntax, I/O & Operators",
-        description: "Variables, typed constants, standard I/O, integer division, and modulo math.",
+        slug: "cc101-fundamentals",
+        title: "Lesson 1: Programming Fundamentals",
+        description:
+          "Programming Language Overview, Output Operations, Basic Escape Sequences, and Input Operations.",
         orderIndex: 0,
       },
       {
-        slug: "conditionals-branching",
-        title: "Conditionals & Branching",
-        description: "Multi-branch conditionals, switch-style mappings, and boolean logic.",
+        slug: "cc101-operators",
+        title: "Lesson 2: Operators",
+        description: "Arithmetic Operators, Assignment Operators, and Bitwise Operators.",
         orderIndex: 1,
       },
       {
-        slug: "loops-patterns",
-        title: "Loops, Nested Loops & Patterns",
-        description: "Iteration, running accumulators, nested loops, and exact text patterns.",
+        slug: "cc101-strings",
+        title: "Lesson 3: Strings",
+        description:
+          "String Handling with cin, getline, concatenation, lengths, and character indexing.",
         orderIndex: 2,
       },
       {
-        slug: "arrays-manipulation",
-        title: "Arrays & Array Manipulation",
-        description: "1D array traversal, comparisons, cyclic shifts, and neighbor filtering.",
+        slug: "cc101-typecasting",
+        title: "Lesson 4: Typecasting",
+        description: "Implicit and explicit typecasting between int, double, and char.",
         orderIndex: 3,
+      },
+      {
+        slug: "cc101-libraries",
+        title: "Lesson 5: Built-in Libraries",
+        description:
+          "Pre-defined Character Functions (<cctype>), String Functions/Methods (<string>), and Math Functions (<cmath>).",
+        orderIndex: 4,
+      },
+      {
+        slug: "cc101-selection",
+        title: "Lesson 6: Selection Structures",
+        description:
+          "Selection Structure, Relational & Boolean Operators, if, if...else, if...else if...else, switch, and Nested Decisions.",
+        orderIndex: 5,
+      },
+      {
+        slug: "cc101-iteration",
+        title: "Lesson 7: Iterative Structures",
+        description:
+          "Iterative Structure, while Loop, do...while Loop, for Loop, Nested Loop, break, and continue.",
+        orderIndex: 6,
+      },
+      {
+        slug: "cc101-arrays",
+        title: "Lesson 8: Arrays",
+        description:
+          "Arrays, One Dimensional Arrays, Multi Dimensional Arrays, and Array Traversal.",
+        orderIndex: 7,
       },
     ],
   },
@@ -201,262 +235,289 @@ export const LEARNING_TRACKS: readonly LearningTrackDefinition[] = [
 ];
 
 export const CURRICULUM_TOPICS: readonly TopicDefinition[] = [
+  // CC101 CodeChum C++ sub-topics (exact 8-lesson sequence)
   {
-    slug: "io-operators",
-    name: "I/O & Operators",
-    description: "Standard input/output, variables, and integer arithmetic.",
+    slug: "cc101-output-ops",
+    name: "Output Operations",
+    description: "Basic C++ structure, cout formatting, and multi-line output.",
     orderIndex: 0,
   },
   {
-    slug: "conditionals",
-    name: "Conditionals",
-    description: "Branching, switch logic, and boolean expressions.",
+    slug: "cc101-escape-sequences",
+    name: "Escape Sequences",
+    description: 'Formatting with \\n, \\t, \\", and \\\\ escape sequences.',
     orderIndex: 1,
   },
   {
-    slug: "loops-patterns",
-    name: "Loops & Patterns",
-    description: "Single/nested loops, accumulators, and text patterns.",
+    slug: "cc101-input-ops",
+    name: "Input Operations",
+    description: "Reading variables and mixed primitive inputs with cin.",
     orderIndex: 2,
   },
   {
+    slug: "cc101-arithmetic-ops",
+    name: "Arithmetic Operators",
+    description: "Addition, subtraction, multiplication, integer division, and modulo.",
+    orderIndex: 3,
+  },
+  {
+    slug: "cc101-assignment-ops",
+    name: "Assignment Operators",
+    description: "Compound assignment updates (+=, -=, *=, /=, %=).",
+    orderIndex: 4,
+  },
+  {
+    slug: "cc101-bitwise-ops",
+    name: "Bitwise Operators",
+    description: "Bitwise &, |, ^, ~, <<, and >> flag and shift operations.",
+    orderIndex: 5,
+  },
+  {
+    slug: "cc101-string-handling",
+    name: "String Handling",
+    description: "Reading strings with cin/getline, concatenation, lengths, and indexing.",
+    orderIndex: 6,
+  },
+  {
+    slug: "cc101-typecasting",
+    name: "Typecasting",
+    description: "Explicit and implicit casts between int, double, and char.",
+    orderIndex: 7,
+  },
+  {
+    slug: "cc101-char-functions",
+    name: "Character Functions",
+    description: "Pre-defined <cctype> functions: toupper, tolower, isalpha, isdigit.",
+    orderIndex: 8,
+  },
+  {
+    slug: "cc101-string-functions",
+    name: "String Methods",
+    description: "Pre-defined <string> methods: substr, find, and replace.",
+    orderIndex: 9,
+  },
+  {
+    slug: "cc101-math-functions",
+    name: "Math Functions",
+    description: "Pre-defined <cmath> functions: sqrt, pow, abs, ceil, floor, round.",
+    orderIndex: 10,
+  },
+  {
+    slug: "cc101-relational-boolean",
+    name: "Relational & Boolean Ops",
+    description: "Relational comparisons and logical &&, ||, ! expressions.",
+    orderIndex: 11,
+  },
+  {
+    slug: "cc101-if-else",
+    name: "if / else Branching",
+    description: "Selection structures with if, if...else, and if...else if...else.",
+    orderIndex: 12,
+  },
+  {
+    slug: "cc101-switch",
+    name: "switch Statements",
+    description: "Multi-way selection using switch, case, break, and default.",
+    orderIndex: 13,
+  },
+  {
+    slug: "cc101-nested-decision",
+    name: "Nested Decisions",
+    description: "Multi-level nested selection rules and priority ordering.",
+    orderIndex: 14,
+  },
+  {
+    slug: "cc101-while-loop",
+    name: "while Loops",
+    description: "Condition-controlled and sentinel-controlled while loops.",
+    orderIndex: 15,
+  },
+  {
+    slug: "cc101-do-while-loop",
+    name: "do...while Loops",
+    description: "Post-test do...while loops guaranteed to run at least once.",
+    orderIndex: 16,
+  },
+  {
+    slug: "cc101-for-loop",
+    name: "for Loops",
+    description: "Counter-controlled iteration and running accumulators.",
+    orderIndex: 17,
+  },
+  {
+    slug: "cc101-nested-loop",
+    name: "Nested Loops",
+    description: "Nested row/column iteration, patterns, and trial division.",
+    orderIndex: 18,
+  },
+  {
+    slug: "cc101-break-continue",
+    name: "break & continue",
+    description: "Early loop termination with break and item skipping with continue.",
+    orderIndex: 19,
+  },
+  {
+    slug: "cc101-1d-arrays",
+    name: "1D Arrays",
+    description: "Fixed one-dimensional array indexing, updates, and shifts.",
+    orderIndex: 20,
+  },
+  {
+    slug: "cc101-2d-arrays",
+    name: "Multi-Dimensional Arrays",
+    description: "Two-dimensional matrix indexing, diagonals, transposes, and row/col scans.",
+    orderIndex: 21,
+  },
+  {
+    slug: "cc101-array-traversal",
+    name: "Array Traversal",
+    description: "Multi-pass array traversal, searching, prefixes, and neighbor checks.",
+    orderIndex: 22,
+  },
+  // General & CC102/CC103/Explore topics
+  {
     slug: "arrays",
     name: "Arrays",
-    description: "1D array traversal, rotation, and indexing.",
-    orderIndex: 3,
+    description: "Array algorithms, indexing, and rotations.",
+    orderIndex: 23,
   },
   {
     slug: "functions",
     name: "Functions",
     description: "Modular helpers, parameters, return values, and scope.",
-    orderIndex: 4,
+    orderIndex: 24,
   },
   {
     slug: "strings",
     name: "Strings",
     description: "Character scanning, normalization, and encoding.",
-    orderIndex: 5,
+    orderIndex: 25,
   },
   {
     slug: "2d-arrays",
     name: "2D Arrays",
     description: "Matrix traversals and coordinate transforms.",
-    orderIndex: 6,
+    orderIndex: 26,
   },
   {
     slug: "collections",
     name: "Sets & Maps",
     description: "Sets, dictionaries, hash maps, and deduplication.",
-    orderIndex: 7,
+    orderIndex: 27,
   },
   {
     slug: "structs-records",
     name: "Structs & Records",
     description: "Composite records and multi-key sorting.",
-    orderIndex: 8,
+    orderIndex: 28,
   },
   {
     slug: "pointers-references",
     name: "Pointers & References",
     description: "C++ pointer/reference in-place helpers.",
-    orderIndex: 9,
+    orderIndex: 29,
   },
   {
     slug: "recursion",
     name: "Recursion",
     description: "Recursive recurrences and nested structure parsing.",
-    orderIndex: 10,
+    orderIndex: 30,
   },
   {
     slug: "parsing-validation",
     name: "Parsing & Validation",
     description: "Defensive record parsing and error handling.",
-    orderIndex: 11,
+    orderIndex: 31,
   },
   {
     slug: "binary-search",
     name: "Binary Search",
     description: "O(log n) lower bounds and monotonic answer search.",
-    orderIndex: 12,
+    orderIndex: 32,
   },
   {
     slug: "sliding-window",
     name: "Sliding Window",
     description: "Two-pointer subarray windows and monotonic deques.",
-    orderIndex: 13,
+    orderIndex: 33,
   },
   {
     slug: "linked-lists",
     name: "Linked Lists",
     description: "Cursor-based O(1) insertions and deletions.",
-    orderIndex: 14,
+    orderIndex: 34,
   },
   {
     slug: "stacks",
     name: "Stacks",
     description: "LIFO matching and monotonic stacks.",
-    orderIndex: 15,
+    orderIndex: 35,
   },
   {
     slug: "queues-deques",
     name: "Queues & Deques",
     description: "FIFO queues, BFS, and sliding-window deques.",
-    orderIndex: 16,
+    orderIndex: 36,
   },
   {
     slug: "sorting",
     name: "Sorting",
     description: "Custom comparators, intervals, and merge sort.",
-    orderIndex: 17,
+    orderIndex: 37,
   },
   {
     slug: "hashing",
     name: "Hashing",
     description: "Hash-table lookups and frequency tables.",
-    orderIndex: 18,
+    orderIndex: 38,
   },
   {
     slug: "trees-bst",
     name: "Trees & BST",
     description: "Binary search trees and level-order traversal.",
-    orderIndex: 19,
+    orderIndex: 39,
   },
   {
     slug: "heaps",
     name: "Heaps & Priority Queues",
     description: "Priority dispatching and top-k selection.",
-    orderIndex: 20,
+    orderIndex: 40,
   },
   {
     slug: "graphs",
     name: "Graphs",
     description: "Adjacency lists, BFS, DFS, and topological sort.",
-    orderIndex: 21,
+    orderIndex: 41,
   },
   {
     slug: "greedy",
     name: "Greedy",
     description: "Locally optimal choices with exchange proofs.",
-    orderIndex: 22,
+    orderIndex: 42,
   },
   {
     slug: "dynamic-programming",
     name: "Dynamic Programming",
     description: "Overlapping subproblems and optimal substructure.",
-    orderIndex: 23,
+    orderIndex: 43,
   },
   {
     slug: "number-theory",
     name: "Number Theory",
     description: "Primes, sieves, and prefix counting.",
-    orderIndex: 24,
+    orderIndex: 44,
   },
   {
     slug: "bit-manipulation",
     name: "Bit Manipulation",
     description: "Bitwise XOR and binary representations.",
-    orderIndex: 25,
+    orderIndex: 45,
   },
 ];
 
 export const PROBLEM_CURRICULUM_MAPPINGS: readonly ProblemCurriculumMapping[] = [
-  // CC101 (12)
-  {
-    slug: "campus-change-counter",
-    placements: [
-      { trackSlug: "cc101", moduleSlug: "syntax-io-operators", orderIndex: 0, isPrimary: true },
-    ],
-    topicSlugs: ["io-operators"],
-    prerequisiteSlugs: [],
-  },
-  {
-    slug: "temperature-band-converter",
-    placements: [
-      { trackSlug: "cc101", moduleSlug: "syntax-io-operators", orderIndex: 1, isPrimary: true },
-    ],
-    topicSlugs: ["io-operators", "conditionals"],
-    prerequisiteSlugs: ["campus-change-counter"],
-  },
-  {
-    slug: "receipt-discount-split",
-    placements: [
-      { trackSlug: "cc101", moduleSlug: "syntax-io-operators", orderIndex: 2, isPrimary: true },
-    ],
-    topicSlugs: ["io-operators"],
-    prerequisiteSlugs: ["campus-change-counter"],
-  },
-  {
-    slug: "grade-equivalent-mapper",
-    placements: [
-      { trackSlug: "cc101", moduleSlug: "conditionals-branching", orderIndex: 0, isPrimary: true },
-    ],
-    topicSlugs: ["conditionals"],
-    prerequisiteSlugs: ["temperature-band-converter"],
-  },
-  {
-    slug: "lab-access-gate",
-    placements: [
-      { trackSlug: "cc101", moduleSlug: "conditionals-branching", orderIndex: 1, isPrimary: true },
-    ],
-    topicSlugs: ["conditionals"],
-    prerequisiteSlugs: ["grade-equivalent-mapper"],
-  },
-  {
-    slug: "triangle-frame-check",
-    placements: [
-      { trackSlug: "cc101", moduleSlug: "conditionals-branching", orderIndex: 2, isPrimary: true },
-    ],
-    topicSlugs: ["conditionals", "io-operators"],
-    prerequisiteSlugs: ["lab-access-gate"],
-  },
-  {
-    slug: "step-stair-blueprint",
-    placements: [
-      { trackSlug: "cc101", moduleSlug: "loops-patterns", orderIndex: 0, isPrimary: true },
-    ],
-    topicSlugs: ["loops-patterns"],
-    prerequisiteSlugs: ["grade-equivalent-mapper"],
-  },
-  {
-    slug: "hollow-banner-box",
-    placements: [
-      { trackSlug: "cc101", moduleSlug: "loops-patterns", orderIndex: 1, isPrimary: true },
-    ],
-    topicSlugs: ["loops-patterns", "conditionals"],
-    prerequisiteSlugs: ["step-stair-blueprint"],
-  },
-  {
-    slug: "streak-power-table",
-    placements: [
-      { trackSlug: "cc101", moduleSlug: "loops-patterns", orderIndex: 2, isPrimary: true },
-    ],
-    topicSlugs: ["loops-patterns"],
-    prerequisiteSlugs: ["step-stair-blueprint"],
-  },
-  {
-    slug: "score-above-average",
-    placements: [
-      { trackSlug: "cc101", moduleSlug: "arrays-manipulation", orderIndex: 0, isPrimary: true },
-    ],
-    topicSlugs: ["arrays", "loops-patterns"],
-    prerequisiteSlugs: ["streak-power-table"],
-  },
-  {
-    slug: "shelf-left-shift",
-    placements: [
-      { trackSlug: "cc101", moduleSlug: "arrays-manipulation", orderIndex: 1, isPrimary: true },
-    ],
-    topicSlugs: ["arrays"],
-    prerequisiteSlugs: ["score-above-average"],
-  },
-  {
-    slug: "sensor-spike-filter",
-    placements: [
-      { trackSlug: "cc101", moduleSlug: "arrays-manipulation", orderIndex: 2, isPrimary: true },
-    ],
-    topicSlugs: ["arrays", "conditionals"],
-    prerequisiteSlugs: ["score-above-average"],
-  },
+  // CC101 (73 problems across 8 exact CodeChum C++ lessons: 8/9/6/5/9/12/12/12)
+  ...CC101_CURRICULUM_MAPPINGS,
 
   // CC102 (12)
   {

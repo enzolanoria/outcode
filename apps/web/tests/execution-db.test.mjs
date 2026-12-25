@@ -130,17 +130,22 @@ test(
       assert.equal(await prisma.learningTrack.count(), 5);
       assert.equal(await prisma.curriculumModule.count(), expectedModules);
       assert.equal(await prisma.topic.count(), CURRICULUM_TOPICS.length);
-      assert.equal(await prisma.problem.count(), 44);
+      assert.equal(await prisma.problem.count(), 105);
       assert.equal(await prisma.problemTrackPlacement.count(), expectedPlacements);
 
       const practiceLib = await getPracticeLibraryForUser(prisma, "alice");
-      assert.equal(practiceLib.problems.length, 44);
+      assert.equal(practiceLib.problems.length, 105);
       assert.equal(practiceLib.tracks.length, 5);
       const cc100Track = practiceLib.tracks.find((t) => t.slug === "cc100");
       assert.equal(cc100Track?.status, "upcoming");
       assert.equal(cc100Track?.totalProblems, 0);
       const cc101Track = practiceLib.tracks.find((t) => t.slug === "cc101");
-      assert.equal(cc101Track?.totalProblems, 12);
+      assert.equal(cc101Track?.totalProblems, 73);
+      assert.equal(cc101Track?.modules.length, 8);
+      assert.deepEqual(
+        cc101Track?.modules.map((m) => m.totalProblems),
+        [8, 9, 6, 5, 9, 12, 12, 12],
+      );
       const cc102Track = practiceLib.tracks.find((t) => t.slug === "cc102");
       assert.equal(cc102Track?.totalProblems, 14); // 12 primary + 2 cross-placed
       const cc103Track = practiceLib.tracks.find((t) => t.slug === "cc103");
@@ -549,6 +554,70 @@ test(
       assert.equal(thirdSeed.problemsSkipped, CURATED_PROBLEMS.length);
       assert.equal(await prisma.codeDraft.count({ where: { userId: "alice" } }), 3);
       assert.equal(await prisma.submission.count({ where: { userId: "alice" } }), 3);
+
+      // 10. Non-destructive curriculum reclassification & revision upgrade (v1 -> v2) preserves
+      // historical v1 revisions, submissions, and drafts while reconciling obsolete modules.
+      const tempProblem = await prisma.problem.findUniqueOrThrow({
+        where: { slug: "temperature-band-converter" },
+        select: { id: true, activeRevisionId: true },
+      });
+      const legacyV1Rev = await prisma.problemRevision.create({
+        data: {
+          problemId: tempProblem.id,
+          version: 1,
+          statementMd: "Legacy v1 statement",
+          constraintsMd: "-50 <= C <= 60",
+          starterCode: { cpp: "#include <iostream>\nint main(){return 0;}" },
+          baseTimeLimitMs: 1500,
+          baseMemoryLimitKb: 262144,
+        },
+      });
+      const legacySub = await prisma.submission.create({
+        data: {
+          userId: "alice",
+          problemId: tempProblem.id,
+          problemRevisionId: legacyV1Rev.id,
+          kind: "submit",
+          language: "cpp",
+          sourceCode: "int main(){return 0;}",
+          evaluationConfig: { engineMode: "mock", isSimulated: true },
+        },
+      });
+      const legacyDraft = await prisma.codeDraft.create({
+        data: {
+          userId: "alice",
+          problemId: tempProblem.id,
+          matchId: null,
+          scopeKey: "practice",
+          language: "cpp",
+          sourceCode: "// keep my draft",
+        },
+      });
+      // Inject an obsolete old CC101 module and verify re-seeding removes it cleanly without
+      // touching the v1 revision, v1 submission, or draft.
+      await prisma.curriculumModule.create({
+        data: {
+          trackId: cc101TrackRow.id,
+          slug: "syntax-io-operators",
+          title: "Legacy Module",
+          description: "Old estimated module",
+          orderIndex: 99,
+        },
+      });
+      await seedCuratedProblems(prisma);
+      assert.equal(
+        await prisma.curriculumModule.count({
+          where: { trackId: cc101TrackRow.id, slug: "syntax-io-operators" },
+        }),
+        0,
+      );
+      assert.equal(
+        await prisma.curriculumModule.count({ where: { trackId: cc101TrackRow.id } }),
+        8,
+      );
+      assert.ok(await prisma.problemRevision.findUnique({ where: { id: legacyV1Rev.id } }));
+      assert.ok(await prisma.submission.findUnique({ where: { id: legacySub.id } }));
+      assert.ok(await prisma.codeDraft.findUnique({ where: { id: legacyDraft.id } }));
     } finally {
       if (prisma) await prisma.$disconnect();
       await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);

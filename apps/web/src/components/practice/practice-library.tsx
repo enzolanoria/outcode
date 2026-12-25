@@ -1,19 +1,22 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import {
   ArrowUpRight,
   BookOpen,
+  ChevronDown,
+  ChevronRight,
   Compass,
   Info,
   Layers,
   LayoutTemplate,
   ListFilter,
+  Maximize2,
   RotateCcw,
   Search,
   Sparkles,
 } from "lucide-react";
-import { Button, ButtonLink } from "@/components/ui/primitives";
+import { Button } from "@/components/ui/primitives";
 import {
   EXECUTION_LANGUAGES,
   LANGUAGE_EXECUTION_SPECS,
@@ -24,7 +27,17 @@ import {
   type PracticeProblemLibraryItem,
   type ProblemDifficulty,
 } from "@/config/execution";
-import { filterPracticeProblems, type PracticeFilterState } from "@/lib/execution/workbench-state";
+import { requestAutoFullscreenFromClick } from "@/lib/execution/fullscreen";
+import {
+  collectContextualTrackTopics,
+  DEFAULT_EDITOR_PREFERENCES,
+  EDITOR_PREFERENCES_KEY,
+  filterPracticeProblems,
+  loadEditorPreferences,
+  saveEditorPreferences,
+  type EditorPreferences,
+  type PracticeFilterState,
+} from "@/lib/execution/workbench-state";
 import {
   COMPLETION_LABELS,
   CompletionStatusBadge,
@@ -51,19 +64,51 @@ const LANG_SHORT_LABELS: Record<ExecutionLanguage, string> = {
 
 type LibraryViewMode = "tracks" | "all";
 
+const PREFS_LISTENERS = new Set<() => void>();
+let cachedPrefsRaw: string | null = null;
+let cachedPrefsValue: EditorPreferences = DEFAULT_EDITOR_PREFERENCES;
+
+function subscribePrefs(listener: () => void) {
+  PREFS_LISTENERS.add(listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    PREFS_LISTENERS.delete(listener);
+    window.removeEventListener("storage", listener);
+  };
+}
+
+function getClientPrefs(): EditorPreferences {
+  try {
+    const raw = window.localStorage.getItem(EDITOR_PREFERENCES_KEY);
+    if (raw === cachedPrefsRaw) return cachedPrefsValue;
+    cachedPrefsRaw = raw;
+    cachedPrefsValue = loadEditorPreferences(window.localStorage);
+    return cachedPrefsValue;
+  } catch {
+    return DEFAULT_EDITOR_PREFERENCES;
+  }
+}
+
+function getServerPrefs(): EditorPreferences {
+  return DEFAULT_EDITOR_PREFERENCES;
+}
+
 function ProblemRow({
   problem,
   solvedSlugs,
   showTrackBadges = true,
+  indexNumber,
 }: {
   problem: PracticeProblemLibraryItem;
   solvedSlugs: ReadonlySet<string>;
   showTrackBadges?: boolean;
+  indexNumber?: number;
 }) {
   return (
     <li className="practice-row">
       <div className="practice-row-main">
         <div className="practice-row-top">
+          {indexNumber !== undefined && <span className="practice-row-index">#{indexNumber}</span>}
           <CompletionStatusBadge status={problem.completionStatus} />
           <DifficultyBadge difficulty={problem.difficulty} />
           {showTrackBadges &&
@@ -79,7 +124,12 @@ function ProblemRow({
         </div>
 
         <h3 className="practice-row-title">
-          <Link href={`/practice/${problem.slug}`}>{problem.title}</Link>
+          <Link
+            href={`/practice/${problem.slug}`}
+            onClick={(event) => requestAutoFullscreenFromClick(event)}
+          >
+            {problem.title}
+          </Link>
         </h3>
 
         <div className="practice-row-tags" aria-label="Problem metadata">
@@ -109,6 +159,7 @@ function ProblemRow({
                   href={`/practice/${pr.slug}`}
                   className="practice-prereq-link"
                   data-met={solvedSlugs.has(pr.slug) ? "true" : undefined}
+                  onClick={(event) => requestAutoFullscreenFromClick(event)}
                 >
                   {pr.title}
                 </Link>
@@ -120,9 +171,13 @@ function ProblemRow({
       </div>
 
       <div className="practice-row-action">
-        <ButtonLink href={`/practice/${problem.slug}`} variant="secondary">
+        <Link
+          href={`/practice/${problem.slug}`}
+          className="btn secondary"
+          onClick={(event) => requestAutoFullscreenFromClick(event)}
+        >
           Open workbench <ArrowUpRight size={16} aria-hidden="true" />
-        </ButtonLink>
+        </Link>
       </div>
     </li>
   );
@@ -140,7 +195,26 @@ export function PracticeLibrary({
 
   const [viewMode, setViewMode] = useState<LibraryViewMode>("tracks");
   const [selectedTrackSlug, setSelectedTrackSlug] = useState<string>(defaultTrackSlug);
+  const [selectedLessonSlug, setSelectedLessonSlug] = useState<string>("all");
+  const [selectedTrackTopic, setSelectedTrackTopic] = useState<string>("all");
+  const [overviewOpen, setOverviewOpen] = useState<boolean>(false);
+  const [expandedLessons, setExpandedLessons] = useState<Record<string, boolean>>({});
   const [filters, setFilters] = useState<PracticeFilterState>(INITIAL_FILTERS);
+
+  const editorPrefs = useSyncExternalStore(subscribePrefs, getClientPrefs, getServerPrefs);
+
+  function toggleAutoFullscreen() {
+    const next: EditorPreferences = {
+      ...editorPrefs,
+      autoFullscreen: !editorPrefs.autoFullscreen,
+    };
+    cachedPrefsValue = next;
+    cachedPrefsRaw = JSON.stringify(next);
+    saveEditorPreferences(next, window.localStorage);
+    for (const listener of PREFS_LISTENERS) {
+      listener();
+    }
+  }
 
   const problemBySlug = useMemo(() => new Map(problems.map((p) => [p.slug, p])), [problems]);
   const solvedSlugs = useMemo(
@@ -164,6 +238,31 @@ export function PracticeLibrary({
     [selectedTrackSlug, tracks],
   );
 
+  // Topics relevant ONLY to the currently selected lesson (or whole track when "all").
+  const contextualTopics = useMemo(
+    () => collectContextualTrackTopics(activeTrack, selectedLessonSlug, problemBySlug),
+    [activeTrack, selectedLessonSlug, problemBySlug],
+  );
+
+  // Next recommended problem specifically inside the active track.
+  const activeTrackNextProblem = useMemo(() => {
+    if (!activeTrack || activeTrack.status !== "active") return null;
+    let firstUnsolved: PracticeProblemLibraryItem | null = null;
+    for (const mod of activeTrack.modules) {
+      for (const slug of mod.problemSlugs) {
+        const item = problemBySlug.get(slug);
+        if (!item || item.completionStatus === "solved") continue;
+        if (!firstUnsolved) firstUnsolved = item;
+        if (item.prerequisites.every((pr) => solvedSlugs.has(pr.slug))) {
+          return { problem: item, moduleTitle: mod.title };
+        }
+      }
+    }
+    if (!firstUnsolved) return null;
+    const mod = activeTrack.modules.find((m) => m.problemSlugs.includes(firstUnsolved!.slug));
+    return { problem: firstUnsolved, moduleTitle: mod?.title ?? activeTrack.title };
+  }, [activeTrack, problemBySlug, solvedSlugs]);
+
   const filteredProblems = useMemo(
     () => filterPracticeProblems(problems, filters),
     [problems, filters],
@@ -180,6 +279,52 @@ export function PracticeLibrary({
   const totalSolved = solvedSlugs.size;
   const totalSimulated = problems.filter((p) => p.completionStatus === "simulated_accepted").length;
 
+  function selectTrack(trackSlug: string) {
+    setSelectedTrackSlug(trackSlug);
+    setSelectedLessonSlug("all");
+    setSelectedTrackTopic("all");
+    setOverviewOpen(false);
+  }
+
+  function handleLessonChange(nextLessonSlug: string) {
+    setSelectedLessonSlug(nextLessonSlug);
+    // Always reset topic selection when switching lessons so stale topics never hide results.
+    setSelectedTrackTopic("all");
+  }
+
+  function formatLessonLabel(title: string, index: number): string {
+    const clean = title.replace(/^Lesson \d+:\s*/i, "");
+    return `Lesson ${index + 1}: ${clean}`;
+  }
+
+  function isModuleExpanded(
+    trackSlug: string,
+    moduleSlug: string,
+    index: number,
+    moduleCount: number,
+  ) {
+    if (selectedLessonSlug !== "all" || selectedTrackTopic !== "all") return true;
+    const key = `${trackSlug}/${moduleSlug}`;
+    if (key in expandedLessons) return expandedLessons[key];
+    // For larger tracks (e.g. CC101's 8 lessons), expand Lesson 1 by default so the full
+    // lesson roadmap stays scannable while every lesson remains 1-click expandable (zero locks).
+    return moduleCount <= 5 || index === 0;
+  }
+
+  function toggleModuleExpanded(trackSlug: string, moduleSlug: string, currentlyExpanded: boolean) {
+    const key = `${trackSlug}/${moduleSlug}`;
+    setExpandedLessons((prev) => ({ ...prev, [key]: !currentlyExpanded }));
+  }
+
+  function setAllTrackModulesExpanded(expand: boolean) {
+    if (!activeTrack) return;
+    const patch: Record<string, boolean> = {};
+    for (const mod of activeTrack.modules) {
+      patch[`${activeTrack.slug}/${mod.slug}`] = expand;
+    }
+    setExpandedLessons((prev) => ({ ...prev, ...patch }));
+  }
+
   function openFilteredByTrack(trackSlug: string) {
     setFilters({ ...INITIAL_FILTERS, track: trackSlug });
     setViewMode("all");
@@ -193,7 +338,7 @@ export function PracticeLibrary({
           <div>
             <strong>Code execution is currently disabled.</strong>{" "}
             <span>
-              You can browse tracks and problems, write solutions in Python, C++, or JavaScript, and
+              You can browse tracks and problems, write solutions in C++, Python, or JavaScript, and
               inspect public sample cases. Running and submitting code remain disabled until an
               isolated execution sandbox is verified.
             </span>
@@ -234,15 +379,28 @@ export function PracticeLibrary({
           </button>
         </div>
 
-        <div className="practice-global-stats">
-          <span>
-            <strong>{totalSolved}</strong> / {problems.length} solved
-          </span>
-          {totalSimulated > 0 && (
-            <span className="practice-simulated-counter">
-              · {totalSimulated} simulated {totalSimulated === 1 ? "pass" : "passes"}
+        <div className="practice-header-right">
+          <button
+            type="button"
+            className="practice-auto-fs-toggle"
+            aria-pressed={editorPrefs.autoFullscreen}
+            onClick={toggleAutoFullscreen}
+            title="Automatically enter browser fullscreen when opening a problem"
+          >
+            <Maximize2 size={13} aria-hidden="true" />
+            <span>Auto fullscreen: {editorPrefs.autoFullscreen ? "On" : "Off"}</span>
+          </button>
+
+          <div className="practice-global-stats">
+            <span>
+              <strong>{totalSolved}</strong> / {problems.length} solved
             </span>
-          )}
+            {totalSimulated > 0 && (
+              <span className="practice-simulated-counter">
+                · {totalSimulated} simulated {totalSimulated === 1 ? "pass" : "passes"}
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
@@ -269,7 +427,12 @@ export function PracticeLibrary({
                     <DifficultyBadge difficulty={problem.difficulty} />
                   </div>
                   <h3>
-                    <Link href={`/practice/${problem.slug}`}>{problem.title}</Link>
+                    <Link
+                      href={`/practice/${problem.slug}`}
+                      onClick={(event) => requestAutoFullscreenFromClick(event)}
+                    >
+                      {problem.title}
+                    </Link>
                   </h3>
                   <p className="practice-rec-reason">
                     {problem.prerequisites.length === 0
@@ -278,7 +441,11 @@ export function PracticeLibrary({
                         ? "Prerequisites complete"
                         : `Next in ${primary?.moduleTitle ?? "track"}`}
                   </p>
-                  <Link href={`/practice/${problem.slug}`} className="practice-rec-link">
+                  <Link
+                    href={`/practice/${problem.slug}`}
+                    className="practice-rec-link"
+                    onClick={(event) => requestAutoFullscreenFromClick(event)}
+                  >
                     Open workbench <ArrowUpRight size={14} aria-hidden="true" />
                   </Link>
                 </li>
@@ -300,7 +467,7 @@ export function PracticeLibrary({
                   className="practice-track-tab"
                   aria-pressed={selected}
                   data-status={track.status}
-                  onClick={() => setSelectedTrackSlug(track.slug)}
+                  onClick={() => selectTrack(track.slug)}
                 >
                   <span className="practice-track-tab-head">
                     <span className="practice-track-code">{track.code}</span>
@@ -323,58 +490,24 @@ export function PracticeLibrary({
               className="practice-track-detail"
               aria-labelledby={`track-heading-${activeTrack.slug}`}
             >
-              <div className="practice-track-hero">
-                <div className="practice-track-hero-main">
-                  <div className="practice-row-top">
+              <div className="practice-track-header">
+                <div className="practice-track-header-top">
+                  <div className="practice-track-header-title">
                     <span className="practice-track-code-lg">{activeTrack.code}</span>
+                    <h2 id={`track-heading-${activeTrack.slug}`}>{activeTrack.title}</h2>
                     {activeTrack.status === "upcoming" ? (
                       <span className="practice-upcoming-pill">Upcoming Web Playground</span>
                     ) : (
                       <span className="practice-case-summary">
+                        {activeTrack.modules.length}{" "}
+                        {activeTrack.modules.length === 1 ? "lesson" : "lessons"} ·{" "}
                         {activeTrack.totalProblems}{" "}
-                        {activeTrack.totalProblems === 1 ? "problem" : "problems"} available
+                        {activeTrack.totalProblems === 1 ? "problem" : "problems"}
                       </span>
                     )}
                   </div>
-                  <h2 id={`track-heading-${activeTrack.slug}`}>{activeTrack.title}</h2>
-                  <p>{activeTrack.description}</p>
-                </div>
 
-                {activeTrack.status === "active" && (
-                  <div className="practice-track-progress-box">
-                    <div className="practice-progress-numbers">
-                      <span>Track progress</span>
-                      <strong>
-                        {activeTrack.solvedCount} / {activeTrack.totalProblems} solved
-                      </strong>
-                    </div>
-                    <div
-                      className="practice-progress-bar"
-                      role="progressbar"
-                      aria-label={`${activeTrack.code} genuine completion progress`}
-                      aria-valuemin={0}
-                      aria-valuemax={Math.max(1, activeTrack.totalProblems)}
-                      aria-valuenow={activeTrack.solvedCount}
-                    >
-                      <span
-                        style={{
-                          width: `${
-                            activeTrack.totalProblems > 0
-                              ? Math.round(
-                                  (activeTrack.solvedCount / activeTrack.totalProblems) * 100,
-                                )
-                              : 0
-                          }%`,
-                        }}
-                      />
-                    </div>
-                    {activeTrack.simulatedCount > 0 && (
-                      <span className="practice-simulated-counter">
-                        {activeTrack.simulatedCount} simulated{" "}
-                        {activeTrack.simulatedCount === 1 ? "pass" : "passes"} (not counted as
-                        genuine solved)
-                      </span>
-                    )}
+                  {activeTrack.status === "active" && (
                     <button
                       type="button"
                       className="practice-sample-jump"
@@ -382,16 +515,38 @@ export function PracticeLibrary({
                     >
                       Filter in All Problems
                     </button>
+                  )}
+                </div>
+
+                <p className="practice-track-desc">{activeTrack.description}</p>
+
+                {activeTrackNextProblem && (
+                  <div className="practice-track-next-inline">
+                    <span className="practice-track-next-label">
+                      <Sparkles size={13} aria-hidden="true" />
+                      Recommended next:
+                    </span>
+                    <Link
+                      href={`/practice/${activeTrackNextProblem.problem.slug}`}
+                      className="practice-track-next-link"
+                      onClick={(event) => requestAutoFullscreenFromClick(event)}
+                    >
+                      {activeTrackNextProblem.problem.title}
+                      <ArrowUpRight size={13} aria-hidden="true" />
+                    </Link>
+                    <span className="practice-track-next-mod">
+                      · {activeTrackNextProblem.moduleTitle}
+                    </span>
                   </div>
                 )}
-              </div>
 
-              {activeTrack.curriculumNote && (
-                <p className="practice-curriculum-note">
-                  <BookOpen size={14} aria-hidden="true" />
-                  <span>{activeTrack.curriculumNote}</span>
-                </p>
-              )}
+                {activeTrack.curriculumNote && (
+                  <p className="practice-curriculum-note-inline">
+                    <BookOpen size={13} aria-hidden="true" />
+                    <span>{activeTrack.curriculumNote}</span>
+                  </p>
+                )}
+              </div>
 
               {activeTrack.status === "upcoming" ? (
                 <div className="practice-upcoming-playground">
@@ -420,7 +575,7 @@ export function PracticeLibrary({
                       variant="secondary"
                       onClick={() => {
                         const cc101 = tracks.find((t) => t.slug === "cc101");
-                        if (cc101) setSelectedTrackSlug(cc101.slug);
+                        if (cc101) selectTrack(cc101.slug);
                       }}
                     >
                       <Compass size={16} aria-hidden="true" />
@@ -429,51 +584,290 @@ export function PracticeLibrary({
                   </div>
                 </div>
               ) : (
-                <div className="practice-modules-list">
-                  {activeTrack.modules.map((mod, idx) => {
-                    const modProblems = mod.problemSlugs
-                      .map((slug) => problemBySlug.get(slug))
-                      .filter((item): item is PracticeProblemLibraryItem => Boolean(item));
+                <>
+                  {/* Compact contextual curriculum filter toolbar */}
+                  <div
+                    className="practice-curriculum-toolbar"
+                    aria-label={`${activeTrack.code} curriculum filters`}
+                  >
+                    <div className="practice-curriculum-controls">
+                      <label className="practice-compact-select">
+                        <span>Lesson</span>
+                        <select
+                          aria-label="Filter by lesson"
+                          value={selectedLessonSlug}
+                          onChange={(e) => handleLessonChange(e.target.value)}
+                        >
+                          <option value="all">
+                            All lessons ({activeTrack.solvedCount}/{activeTrack.totalProblems})
+                          </option>
+                          {activeTrack.modules.map((mod, idx) => (
+                            <option key={mod.id} value={mod.slug}>
+                              {formatLessonLabel(mod.title, idx)} ({mod.solvedCount}/
+                              {mod.totalProblems})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
 
-                    return (
-                      <section
-                        key={mod.id}
-                        className="practice-module-block"
-                        aria-labelledby={`module-${mod.id}`}
-                      >
-                        <div className="practice-module-head">
-                          <div>
-                            <span className="practice-module-step">
-                              {activeTrack.code} · Module {idx + 1}
-                            </span>
-                            <h3 id={`module-${mod.id}`}>{mod.title}</h3>
-                            <p>{mod.description}</p>
-                          </div>
-                          <span className="practice-module-progress">
-                            {mod.solvedCount} / {mod.totalProblems} solved
-                          </span>
+                      <label className="practice-compact-select">
+                        <span>Topic</span>
+                        <select
+                          aria-label="Filter by topic in selected lesson"
+                          value={selectedTrackTopic}
+                          disabled={contextualTopics.length === 0}
+                          onChange={(e) => setSelectedTrackTopic(e.target.value)}
+                        >
+                          <option value="all">All topics ({contextualTopics.length})</option>
+                          {contextualTopics.map((topic) => (
+                            <option key={topic.slug} value={topic.slug}>
+                              {topic.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      {(selectedLessonSlug !== "all" || selectedTrackTopic !== "all") && (
+                        <button
+                          type="button"
+                          className="practice-toolbar-reset"
+                          onClick={() => {
+                            setSelectedLessonSlug("all");
+                            setSelectedTrackTopic("all");
+                          }}
+                        >
+                          <RotateCcw size={13} aria-hidden="true" />
+                          <span>Reset</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="practice-curriculum-meta">
+                      <div className="practice-compact-progress">
+                        <span className="practice-compact-progress-text">
+                          <strong>{activeTrack.solvedCount}</strong> / {activeTrack.totalProblems}{" "}
+                          solved
+                          {activeTrack.simulatedCount > 0
+                            ? ` · ${activeTrack.simulatedCount} sim`
+                            : ""}
+                        </span>
+                        <div
+                          className="practice-progress-bar practice-progress-bar--compact"
+                          role="progressbar"
+                          aria-label={`${activeTrack.code} genuine completion progress`}
+                          aria-valuemin={0}
+                          aria-valuemax={Math.max(1, activeTrack.totalProblems)}
+                          aria-valuenow={activeTrack.solvedCount}
+                        >
+                          <span
+                            style={{
+                              width: `${
+                                activeTrack.totalProblems > 0
+                                  ? Math.round(
+                                      (activeTrack.solvedCount / activeTrack.totalProblems) * 100,
+                                    )
+                                  : 0
+                              }%`,
+                            }}
+                          />
                         </div>
+                      </div>
 
-                        {modProblems.length === 0 ? (
-                          <p className="practice-empty-results">
-                            No published problems mapped to this module yet.
-                          </p>
+                      <button
+                        type="button"
+                        className="practice-overview-toggle"
+                        aria-expanded={overviewOpen}
+                        aria-controls="curriculum-overview-panel"
+                        onClick={() => setOverviewOpen((open) => !open)}
+                      >
+                        <span>Overview</span>
+                        {overviewOpen ? (
+                          <ChevronDown size={14} aria-hidden="true" />
                         ) : (
-                          <ul className="practice-list">
-                            {modProblems.map((problem) => (
-                              <ProblemRow
-                                key={problem.id}
-                                problem={problem}
-                                solvedSlugs={solvedSlugs}
-                                showTrackBadges={false}
-                              />
-                            ))}
-                          </ul>
+                          <ChevronRight size={14} aria-hidden="true" />
                         )}
-                      </section>
-                    );
-                  })}
-                </div>
+                      </button>
+                    </div>
+                  </div>
+
+                  {overviewOpen && (
+                    <section
+                      id="curriculum-overview-panel"
+                      className="practice-curriculum-overview"
+                      aria-label={`${activeTrack.code} curriculum overview`}
+                    >
+                      <div className="practice-overview-head">
+                        <span>
+                          Lesson progress ({activeTrack.modules.length}{" "}
+                          {activeTrack.modules.length === 1 ? "lesson" : "lessons"})
+                        </span>
+                        <div className="practice-overview-actions">
+                          {selectedLessonSlug === "all" && selectedTrackTopic === "all" ? (
+                            <>
+                              <button
+                                type="button"
+                                className="practice-sample-jump"
+                                onClick={() => setAllTrackModulesExpanded(true)}
+                              >
+                                Expand all
+                              </button>
+                              <button
+                                type="button"
+                                className="practice-sample-jump"
+                                onClick={() => setAllTrackModulesExpanded(false)}
+                              >
+                                Collapse all
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              className="practice-sample-jump"
+                              onClick={() => {
+                                setSelectedLessonSlug("all");
+                                setSelectedTrackTopic("all");
+                              }}
+                            >
+                              Show all lessons
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <ul className="practice-overview-grid">
+                        {activeTrack.modules.map((mod, idx) => {
+                          const pct =
+                            mod.totalProblems > 0
+                              ? Math.round((mod.solvedCount / mod.totalProblems) * 100)
+                              : 0;
+                          const isSelected = selectedLessonSlug === mod.slug;
+                          return (
+                            <li key={mod.id}>
+                              <button
+                                type="button"
+                                className="practice-overview-item"
+                                aria-pressed={isSelected}
+                                onClick={() => handleLessonChange(isSelected ? "all" : mod.slug)}
+                              >
+                                <span className="practice-overview-item-top">
+                                  <span className="practice-overview-item-name">
+                                    {formatLessonLabel(mod.title, idx)}
+                                  </span>
+                                  <span className="practice-overview-item-count">
+                                    {mod.solvedCount}/{mod.totalProblems}
+                                  </span>
+                                </span>
+                                <span className="practice-overview-bar" aria-hidden="true">
+                                  <span style={{ width: `${pct}%` }} />
+                                </span>
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </section>
+                  )}
+
+                  <div className="practice-modules-list">
+                    {activeTrack.modules
+                      .filter(
+                        (mod) => selectedLessonSlug === "all" || mod.slug === selectedLessonSlug,
+                      )
+                      .map((mod) => {
+                        const modIdx = activeTrack.modules.findIndex((m) => m.id === mod.id);
+                        const allModProblems = mod.problemSlugs
+                          .map((slug) => problemBySlug.get(slug))
+                          .filter((item): item is PracticeProblemLibraryItem => Boolean(item));
+                        const visibleModProblems =
+                          selectedTrackTopic === "all"
+                            ? allModProblems
+                            : allModProblems.filter((p) =>
+                                p.topics.some((t) => t.slug === selectedTrackTopic),
+                              );
+
+                        if (selectedTrackTopic !== "all" && visibleModProblems.length === 0) {
+                          return null;
+                        }
+
+                        const expanded = isModuleExpanded(
+                          activeTrack.slug,
+                          mod.slug,
+                          modIdx,
+                          activeTrack.modules.length,
+                        );
+                        const pct =
+                          mod.totalProblems > 0
+                            ? Math.round((mod.solvedCount / mod.totalProblems) * 100)
+                            : 0;
+
+                        return (
+                          <section
+                            key={mod.id}
+                            className="practice-module-block"
+                            aria-labelledby={`module-${mod.id}`}
+                          >
+                            <div className="practice-module-head">
+                              <button
+                                type="button"
+                                className="practice-module-toggle"
+                                aria-expanded={expanded}
+                                aria-controls={`module-list-${mod.id}`}
+                                onClick={() =>
+                                  toggleModuleExpanded(activeTrack.slug, mod.slug, expanded)
+                                }
+                              >
+                                <span className="practice-module-chevron" aria-hidden="true">
+                                  {expanded ? (
+                                    <ChevronDown size={16} />
+                                  ) : (
+                                    <ChevronRight size={16} />
+                                  )}
+                                </span>
+                                <div>
+                                  <span className="practice-module-step">
+                                    {activeTrack.code} · Lesson {modIdx + 1}
+                                  </span>
+                                  <h3 id={`module-${mod.id}`}>{mod.title}</h3>
+                                  <p>{mod.description}</p>
+                                </div>
+                              </button>
+
+                              <div className="practice-module-progress-wrap">
+                                <span className="practice-module-progress">
+                                  {mod.solvedCount} / {mod.totalProblems} solved
+                                </span>
+                                <div className="practice-module-mini-bar" aria-hidden="true">
+                                  <span style={{ width: `${pct}%` }} />
+                                </div>
+                              </div>
+                            </div>
+
+                            {expanded && (
+                              <div id={`module-list-${mod.id}`}>
+                                {visibleModProblems.length === 0 ? (
+                                  <p className="practice-empty-results">
+                                    No published problems mapped to this lesson yet.
+                                  </p>
+                                ) : (
+                                  <ul className="practice-list">
+                                    {visibleModProblems.map((problem, problemIdx) => (
+                                      <ProblemRow
+                                        key={problem.id}
+                                        problem={problem}
+                                        solvedSlugs={solvedSlugs}
+                                        showTrackBadges={false}
+                                        indexNumber={problemIdx + 1}
+                                      />
+                                    ))}
+                                  </ul>
+                                )}
+                              </div>
+                            )}
+                          </section>
+                        );
+                      })}
+                  </div>
+                </>
               )}
             </section>
           ) : (
@@ -496,7 +890,7 @@ export function PracticeLibrary({
                 type="search"
                 value={filters.query}
                 onChange={(e) => setFilters((prev) => ({ ...prev, query: e.target.value }))}
-                placeholder="Search by title, topic, or track (e.g. CC101, recursion, BFS)…"
+                placeholder="Search by title, topic, or track (e.g. CC101, bitwise, switch, BFS)…"
                 autoComplete="off"
               />
             </div>

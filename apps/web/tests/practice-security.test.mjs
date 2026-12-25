@@ -152,7 +152,7 @@ test(
       );
 
       await t.test(
-        "renders all 44 PostgreSQL problems and 5 curriculum tracks on /practice, hides all hidden tests, and reports disabled execution cleanly",
+        "renders all 105 PostgreSQL problems and 5 curriculum tracks on /practice, hides all hidden tests, removes global nav on workbench, and reports disabled execution cleanly",
         async () => {
           const listRes = await globalThis.fetch(base + "/practice", {
             headers: { Cookie: alice.cookie },
@@ -174,8 +174,13 @@ test(
           }
           assert.equal(listHtml.includes("Code execution is currently disabled"), true);
 
-          // Check hidden-test confidentiality across both foundational and new curriculum problems.
-          for (const slug of ["pair-signal", "campus-change-counter", "range-reverse-ops"]) {
+          // Check hidden-test confidentiality and dedicated workbench layout (no global site nav).
+          for (const slug of [
+            "pair-signal",
+            "campus-change-counter",
+            "temperature-band-converter",
+            "range-reverse-ops",
+          ]) {
             const wbRes = await globalThis.fetch(base + `/practice/${slug}`, {
               headers: { Cookie: alice.cookie },
             });
@@ -185,6 +190,8 @@ test(
             assert.ok(def);
             assert.equal(wbHtml.includes(def.title), true);
             assert.equal(wbHtml.includes("Execution disabled:"), true);
+            // Dedicated workbench route group must omit global website navbar.
+            assert.equal(wbHtml.includes('aria-label="Main"'), false);
 
             for (const hidden of def.testCases.filter((tc) => tc.isHidden)) {
               const firstLine = hidden.input.trim().split("\n")[0];

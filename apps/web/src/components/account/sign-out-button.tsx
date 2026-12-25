@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/primitives";
 import { authClient } from "@/lib/auth-client";
+import { clearAllLocalDrafts } from "@/lib/execution/draft-storage";
 
 export function SignOutButton({ className }: { className?: string }) {
   const [pending, setPending] = useState(false);
@@ -22,6 +23,8 @@ export function SignOutButton({ className }: { className?: string }) {
     try {
       const result = await authClient.signOut();
       if (result.error) throw new Error();
+      // Always purge locally cached code drafts on sign-out for shared-browser privacy.
+      clearAllLocalDrafts();
       window.dispatchEvent(new Event("outcode:signed-out"));
       window.location.assign("/");
     } catch {

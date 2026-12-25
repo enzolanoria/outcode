@@ -173,15 +173,17 @@ export async function evaluateSubmissionWithEngine(params: {
 
     if (raw.status === "compilation_error") {
       // Compilation fails once before executing any cases.
+      const hiddenCount = casesToRun.filter((item) => item.isHidden).length;
+      const hasHidden = params.kind === "submit" && hiddenCount > 0;
       return {
         ok: true,
         verdict: "compilation_error",
         passedCount: 0,
         totalCount: casesToRun.length,
         hiddenPassedCount: 0,
-        hiddenTotalCount: casesToRun.filter((item) => item.isHidden).length,
-        runtimeMs: 0,
-        memoryKb: 0,
+        hiddenTotalCount: hiddenCount,
+        runtimeMs: hasHidden ? null : 0,
+        memoryKb: hasHidden ? null : 0,
         compileOutput: truncateUtf8Bytes(
           tc.isHidden
             ? (raw.compileOutput ?? "Compilation failed.")
@@ -207,14 +209,15 @@ export async function evaluateSubmissionWithEngine(params: {
       maxMemoryKb = maxMemoryKb === null ? raw.memoryKb : Math.max(maxMemoryKb, raw.memoryKb);
     }
 
-    // Strict hidden-test confidentiality: NEVER store stdout or stderr for hidden test cases.
+    // Strict hidden-test confidentiality: NEVER store stdout, stderr, or per-case runtime/memory
+    // for hidden test cases so hidden case properties cannot leak through stored case rows.
     caseResults.push({
       testCaseId: tc.id,
       orderIndex: i,
       isHidden: tc.isHidden,
       status: caseVerdict,
-      runtimeMs: raw.runtimeMs,
-      memoryKb: raw.memoryKb,
+      runtimeMs: tc.isHidden ? null : raw.runtimeMs,
+      memoryKb: tc.isHidden ? null : raw.memoryKb,
       stdout: tc.isHidden ? null : truncateUtf8Bytes(raw.stdout, MAX_CASE_OUTPUT_BYTES),
       stderr: tc.isHidden ? null : truncateUtf8Bytes(raw.stderr, MAX_CASE_OUTPUT_BYTES),
     });
@@ -225,10 +228,12 @@ export async function evaluateSubmissionWithEngine(params: {
       ? "accepted"
       : (firstFailureVerdict ?? "wrong_answer");
 
-  // Omit aggregate runtime/memory when a hidden-bearing submission is not accepted
-  // so failed hidden test cases cannot leak timing or memory side-channel signals.
-  const redactHiddenMetrics =
-    params.kind === "submit" && hiddenTotalCount > 0 && finalVerdict !== "accepted";
+  // Strict hidden-test confidentiality: suppress all hidden-derived aggregate runtime/memory
+  // metrics (including accepted submissions) so hidden test characteristics cannot leak via timing
+  // or memory side-channels. Public-only `run` executions retain exact metrics.
+  const hasHiddenCases = params.kind === "submit" && hiddenTotalCount > 0;
+  const reportedRuntimeMs = hasHiddenCases ? null : maxRuntimeMs;
+  const reportedMemoryKb = hasHiddenCases ? null : maxMemoryKb;
 
   return {
     ok: true,
@@ -237,8 +242,8 @@ export async function evaluateSubmissionWithEngine(params: {
     totalCount: casesToRun.length,
     hiddenPassedCount,
     hiddenTotalCount,
-    runtimeMs: redactHiddenMetrics ? null : maxRuntimeMs,
-    memoryKb: redactHiddenMetrics ? null : maxMemoryKb,
+    runtimeMs: reportedRuntimeMs,
+    memoryKb: reportedMemoryKb,
     compileOutput: null,
     caseResults,
   };
