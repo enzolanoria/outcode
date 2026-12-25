@@ -47,6 +47,9 @@ export type RoomMemberSnapshot = {
   joinedAt: string;
 };
 
+export type RoomActiveMatchStatus =
+  "countdown" | "active" | "finalizing" | "completed" | "cancelled" | "failed";
+
 export type RoomSnapshot = {
   id: string;
   code: string;
@@ -61,6 +64,8 @@ export type RoomSnapshot = {
   startedAt: string | null;
   closedAt: string | null;
   expiresAt: string;
+  activeMatchId?: string | null;
+  activeMatchStatus?: RoomActiveMatchStatus | null;
   members: RoomMemberSnapshot[];
   viewer: {
     userId: string;

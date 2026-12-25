@@ -58,6 +58,8 @@ export function areRoomSnapshotsEqual(a: RoomSnapshot, b: RoomSnapshot): boolean
     a.hostUserId !== b.hostUserId ||
     a.startedAt !== b.startedAt ||
     a.closedAt !== b.closedAt ||
+    (a.activeMatchId ?? null) !== (b.activeMatchId ?? null) ||
+    (a.activeMatchStatus ?? null) !== (b.activeMatchStatus ?? null) ||
     a.canStart !== b.canStart ||
     a.startBlocker !== b.startBlocker ||
     a.viewer.userId !== b.viewer.userId ||
@@ -138,7 +140,13 @@ export function isValidRoomSnapshotShape(value: unknown): value is RoomSnapshot 
   }
   return (
     (value.startedAt === null || typeof value.startedAt === "string") &&
-    (value.closedAt === null || typeof value.closedAt === "string")
+    (value.closedAt === null || typeof value.closedAt === "string") &&
+    (value.activeMatchId === undefined ||
+      value.activeMatchId === null ||
+      typeof value.activeMatchId === "string") &&
+    (value.activeMatchStatus === undefined ||
+      value.activeMatchStatus === null ||
+      typeof value.activeMatchStatus === "string")
   );
 }
 

@@ -4,7 +4,7 @@ import {
   type EffectiveExecutionLimits,
   type ExecutionLanguage,
   type SubmissionVerdict,
-} from "@/config/execution";
+} from "../../config/execution";
 
 export type ExecutionEngineMode = "disabled" | "mock" | "piston" | "judge0";
 
@@ -178,6 +178,52 @@ export function isLocalPistonExecutionAllowed(
   if (!config.hasPistonAuthToken) return false;
   if (env.REALTIME_ALLOWED_ORIGINS?.trim()) return false;
   return isLoopbackUrl(env.BETTER_AUTH_URL);
+}
+
+export type CompetitiveExecutionAvailability =
+  | { enabled: true; mode: "piston"; isSimulated: false }
+  | { enabled: false; reason: "execution_unavailable"; message: string };
+
+/**
+ * Competitive matches strictly require genuine isolated code execution.
+ * Fails closed when execution is disabled, public execution is enabled without a
+ * production security gate, sandbox configuration is invalid, or engine mode is `mock`
+ * (mock execution must never produce genuine competitive results).
+ */
+export function resolveCompetitiveExecutionAvailability(
+  env: Record<string, string | undefined> = process.env,
+): CompetitiveExecutionAvailability {
+  const config = resolveExecutionEngineConfig(env);
+  if (config.publicExecutionEnabled) {
+    return {
+      enabled: false,
+      reason: "execution_unavailable",
+      message: "Competitive matches are unavailable while public code execution is disabled.",
+    };
+  }
+  if (config.mode === "mock") {
+    return {
+      enabled: false,
+      reason: "execution_unavailable",
+      message:
+        "Mock execution cannot be used for competitive matches. Genuine isolated sandbox execution is required.",
+    };
+  }
+  if (config.mode === "piston" && isLocalPistonExecutionAllowed(env)) {
+    return {
+      enabled: true,
+      mode: "piston",
+      isSimulated: false,
+    };
+  }
+  return {
+    enabled: false,
+    reason: "execution_unavailable",
+    message:
+      config.mode === "piston"
+        ? "Competitive matches require a securely configured isolated sandbox (loopback PISTON_URL, >= 32-char PISTON_AUTH_TOKEN, loopback BETTER_AUTH_URL, and EXECUTION_PUBLIC_ENABLED=false)."
+        : "Competitive matches require genuine isolated code execution, which is currently disabled.",
+  };
 }
 
 export type SubmissionExecutionAvailability =

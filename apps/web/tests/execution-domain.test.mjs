@@ -45,8 +45,8 @@ const {
   resolveSubmissionExecutionAvailability,
 } = await import("../src/lib/execution/engine.ts");
 
-test("curated problem bank has 105 valid problems (73 CC101 across 8 lessons), reference-verified cases, acyclic prerequisites, and strict CC101 progression", () => {
-  assert.equal(CURATED_PROBLEMS.length, 105);
+test("curated problem bank has 119 valid problems (73 CC101 across 8 lessons, 15 tri-language Hard), reference-verified cases, acyclic prerequisites, and strict CC101 progression", () => {
+  assert.equal(CURATED_PROBLEMS.length, 119);
   const slugs = new Set();
   const bySlug = new Map();
   let totalVerifiedCases = 0;
@@ -92,7 +92,13 @@ test("curated problem bank has 105 valid problems (73 CC101 across 8 lessons), r
       totalVerifiedCases += 1;
     }
   }
-  assert.equal(totalVerifiedCases, 768);
+  assert.equal(totalVerifiedCases, 880);
+  const triLanguageHard = CURATED_PROBLEMS.filter(
+    (p) =>
+      p.difficulty === "hard" &&
+      ["python", "cpp", "javascript"].every((lang) => p.supportedLanguages.includes(lang)),
+  );
+  assert.equal(triLanguageHard.length, 15);
 
   // Verify curriculum tracks, modules, topics, and mappings have complete referential integrity.
   assert.equal(LEARNING_TRACKS.length, 5);
@@ -181,11 +187,11 @@ test("curated problem bank has 105 valid problems (73 CC101 across 8 lessons), r
     if ((visitState.get(slug) ?? 0) === 0) assertAcyclic(slug, [slug]);
   }
 
-  // Exact primary curriculum distribution: 73 CC101 + 12 CC102 + 16 CC103 (12 new + 4 foundational) + 4 Explore = 105.
+  // Exact primary curriculum distribution: 73 CC101 + 12 CC102 + 23 CC103 + 11 Explore = 119.
   assert.equal(primaryCountByTrack.get("cc101"), 73);
   assert.equal(primaryCountByTrack.get("cc102"), 12);
-  assert.equal(primaryCountByTrack.get("cc103"), 16);
-  assert.equal(primaryCountByTrack.get("explore"), 4);
+  assert.equal(primaryCountByTrack.get("cc103"), 23);
+  assert.equal(primaryCountByTrack.get("explore"), 11);
   assert.ok(multiTrackCount >= 3, "Expected cross-track problem placements without duplication");
 
   // Verify exact BatStateU CC101 8-lesson CodeChum C++ sequence and distribution (8/9/6/5/9/12/12/12).

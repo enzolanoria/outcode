@@ -3,6 +3,7 @@ import { z } from "zod";
 export const REALTIME_PG_CHANNEL = "outcode_room_events";
 export const REALTIME_SESSION_PG_CHANNEL = "outcode_session_events";
 export const REALTIME_SUBMISSION_PG_CHANNEL = "outcode_submission_events";
+export const REALTIME_MATCH_PG_CHANNEL = "outcode_match_events";
 export const EXECUTION_JOBS_PG_CHANNEL = "outcode_execution_jobs";
 export const REALTIME_TICKET_VERSION = 1 as const;
 export const REALTIME_TICKET_TTL_MS = 30_000;
@@ -65,6 +66,28 @@ export const SUBMISSION_NOTIFICATION_VERDICTS = [
   "internal_error",
 ] as const;
 
+export const MATCH_NOTIFICATION_STATUSES = [
+  "countdown",
+  "active",
+  "finalizing",
+  "completed",
+  "cancelled",
+  "failed",
+] as const;
+export type MatchNotificationStatus = (typeof MATCH_NOTIFICATION_STATUSES)[number];
+
+export const MATCH_EVENT_TYPES = [
+  "match_created",
+  "match_activated",
+  "match_finalizing",
+  "match_completed",
+  "match_cancelled",
+  "match_failed",
+  "participant_forfeited",
+  "standings_updated",
+] as const;
+export type MatchEventType = (typeof MATCH_EVENT_TYPES)[number];
+
 // Strict notification envelope sent over PostgreSQL NOTIFY when a user session is revoked (sign-out).
 // Contains non-credential identifiers only — never session tokens or secrets.
 export const pgSessionNotificationSchema = z.strictObject({
@@ -89,6 +112,18 @@ export const pgSubmissionNotificationSchema = z.strictObject({
   emittedAtMs: z.number().int().nonnegative(),
 });
 export type PgSubmissionNotification = z.infer<typeof pgSubmissionNotificationSchema>;
+
+// Strict notification envelope sent over PostgreSQL NOTIFY for competitive match lifecycle changes.
+// Contains identifiers and lifecycle metadata only — never problem statements, hidden tests, or source code.
+export const pgMatchNotificationSchema = z.strictObject({
+  matchId: z.string().uuid(),
+  roomCode: canonicalRoomCodeSchema,
+  version: z.number().int().positive(),
+  status: z.enum(MATCH_NOTIFICATION_STATUSES),
+  type: z.enum(MATCH_EVENT_TYPES),
+  emittedAtMs: z.number().int().nonnegative(),
+});
+export type PgMatchNotification = z.infer<typeof pgMatchNotificationSchema>;
 
 export const roomRealtimeTicketPayloadSchema = z.strictObject({
   v: z.literal(REALTIME_TICKET_VERSION),
@@ -144,6 +179,16 @@ export const roomChangedEventSchema = z.strictObject({
   type: z.enum(ROOM_EVENT_TYPES),
 });
 export type RoomChangedEvent = z.infer<typeof roomChangedEventSchema>;
+
+export const matchChangedEventSchema = z.strictObject({
+  matchId: z.string().uuid(),
+  roomCode: canonicalRoomCodeSchema,
+  version: z.number().int().positive(),
+  status: z.enum(MATCH_NOTIFICATION_STATUSES),
+  type: z.enum(MATCH_EVENT_TYPES),
+  emittedAtMs: z.number().int().nonnegative(),
+});
+export type MatchChangedEvent = z.infer<typeof matchChangedEventSchema>;
 
 export const roomKickedEventSchema = z.strictObject({
   roomCode: canonicalRoomCodeSchema,
@@ -219,6 +264,7 @@ export type ServerToClientEvents = {
   "room:presence": (event: RoomPresenceEvent) => void;
   "room:bridge_status": (event: RoomBridgeStatusEvent) => void;
   "room:resync": (event: { roomCode: string }) => void;
+  "match:changed": (event: MatchChangedEvent) => void;
   "submission:updated": (event: SubmissionUpdatedEvent) => void;
   "user:resync": (event: { userId: string }) => void;
 };

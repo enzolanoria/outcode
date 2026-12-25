@@ -290,6 +290,7 @@ export type MonacoCodeEditorProps = {
   language: ExecutionLanguage;
   value: string;
   preferences: EditorPreferences;
+  readOnly?: boolean;
   diagnostics?: readonly EditorDiagnostic[];
   revealLocation?: MonacoRevealLocation | null;
   onChange: (nextValue: string) => void;
@@ -302,6 +303,7 @@ export default function MonacoCodeEditor({
   language,
   value,
   preferences,
+  readOnly = false,
   diagnostics = [],
   revealLocation = null,
   onChange,
@@ -435,6 +437,7 @@ export default function MonacoCodeEditor({
         }
         options={{
           automaticLayout: true,
+          readOnly,
           fontFamily: '"JetBrains Mono Variable", "JetBrains Mono", monospace',
           fontSize: preferences.fontSize,
           lineHeight: Math.round(preferences.fontSize * 1.55),

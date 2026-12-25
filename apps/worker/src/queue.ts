@@ -1,9 +1,17 @@
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import {
+  pgMatchNotificationSchema,
   pgSubmissionNotificationSchema,
+  REALTIME_MATCH_PG_CHANNEL,
   REALTIME_SUBMISSION_PG_CHANNEL,
 } from "@outcode/realtime-contracts";
+import {
+  computeCodeRushStandings,
+  resolveMatchScoringRules,
+  type PersistedFinalStandings,
+  type ScoringDifficulty,
+} from "@outcode/realtime-contracts/scoring";
 import type { RetentionPolicyConfig } from "./config.ts";
 import type { EvaluationTestCase, SubmissionEvaluationOutcome } from "./evaluator.ts";
 import type { WorkerEffectiveLimits, WorkerLanguage, WorkerVerdict } from "./execution-engine.ts";
@@ -87,6 +95,527 @@ function extractEffectiveLimits(
   }
 
   return { limits: defaults, isSimulated };
+}
+
+type WorkerMatchScoringMeta = {
+  id: string;
+  rulesSnapshot: unknown;
+  countdownEndsAtMs: number;
+  endsAtMs: number;
+  nowMs: number;
+};
+
+async function computeMatchStandingsInWorkerTx(
+  client: pg.PoolClient,
+  matchMeta: WorkerMatchScoringMeta,
+): Promise<{
+  persisted: PersistedFinalStandings;
+  allRemainingParticipantsSolvedAll: boolean;
+}> {
+  const [partRes, probRes, subRes] = await Promise.all([
+    client.query<{
+      userId: string;
+      username: string;
+      displayName: string;
+      avatar: "robot" | "fox" | "initials" | "custom";
+      avatarFile: string | null;
+      isHost: boolean;
+      joinedOrder: number;
+      status: "active" | "forfeited";
+    }>(
+      `SELECT
+         mp."userId",
+         pp."username",
+         pp."displayName",
+         pp."avatar",
+         pp."avatarFile",
+         mp."isHost",
+         mp."joinedOrder",
+         mp."status"
+       FROM "match_participant" mp
+       JOIN "player_profile" pp ON pp."userId" = mp."userId"
+       WHERE mp."matchId" = $1
+       ORDER BY mp."joinedOrder" ASC`,
+      [matchMeta.id],
+    ),
+    client.query<{
+      slotIndex: number;
+      label: string;
+      difficulty: ScoringDifficulty;
+      problemId: string;
+      problemRevisionId: string;
+    }>(
+      `SELECT
+         "slotIndex",
+         "label",
+         "difficulty",
+         "problemId",
+         "problemRevisionId"
+       FROM "match_problem"
+       WHERE "matchId" = $1
+       ORDER BY "slotIndex" ASC`,
+      [matchMeta.id],
+    ),
+    client.query<{
+      id: string;
+      userId: string;
+      matchId: string | null;
+      problemId: string;
+      problemRevisionId: string;
+      kind: string;
+      status: string;
+      verdict: string | null;
+      createdAtMs: number;
+      evaluationConfig: unknown;
+    }>(
+      `SELECT
+         s."id",
+         s."userId",
+         s."matchId",
+         s."problemId",
+         s."problemRevisionId",
+         s."kind",
+         s."status",
+         s."verdict",
+         (EXTRACT(EPOCH FROM (s."createdAt" AT TIME ZONE 'UTC')) * 1000)::double precision AS "createdAtMs",
+         s."evaluationConfig"
+       FROM "submission" s
+       JOIN "match" m ON m."id" = s."matchId"
+       WHERE s."matchId" = $1
+         AND s."kind" = 'submit'
+         AND s."status" = 'completed'
+         AND s."createdAt" >= m."countdownEndsAt"
+         AND s."createdAt" < m."endsAt"
+       ORDER BY s."createdAt" ASC, s."id" ASC`,
+      [matchMeta.id],
+    ),
+  ]);
+
+  const computed = computeCodeRushStandings({
+    matchId: matchMeta.id,
+    countdownEndsAt: new Date(Math.trunc(matchMeta.countdownEndsAtMs)),
+    endsAt: new Date(Math.trunc(matchMeta.endsAtMs)),
+    scoringRules: resolveMatchScoringRules(matchMeta.rulesSnapshot),
+    participants: partRes.rows.map((p) => ({
+      userId: p.userId,
+      username: p.username,
+      displayName: p.displayName,
+      avatar: p.avatar,
+      hasCustomAvatar: p.avatar === "custom" && Boolean(p.avatarFile),
+      isHost: p.isHost,
+      joinedOrder: p.joinedOrder,
+      status: p.status,
+    })),
+    problems: probRes.rows,
+    submissions: subRes.rows.map((s) => ({
+      id: s.id,
+      userId: s.userId,
+      matchId: s.matchId,
+      problemId: s.problemId,
+      problemRevisionId: s.problemRevisionId,
+      kind: s.kind,
+      status: s.status,
+      verdict: s.verdict,
+      createdAt: new Date(Math.trunc(s.createdAtMs)),
+      evaluationConfig: s.evaluationConfig,
+    })),
+    computedAt: new Date(Math.trunc(matchMeta.nowMs)),
+  });
+
+  return {
+    persisted: computed.persisted,
+    allRemainingParticipantsSolvedAll: computed.allRemainingParticipantsSolvedAll,
+  };
+}
+
+async function emitMatchNotify(
+  client: pg.PoolClient,
+  event: {
+    matchId: string;
+    roomCode: string;
+    version: number;
+    status: "countdown" | "active" | "finalizing" | "completed" | "cancelled" | "failed";
+    type:
+      | "match_created"
+      | "match_activated"
+      | "match_finalizing"
+      | "match_completed"
+      | "match_cancelled"
+      | "match_failed"
+      | "participant_forfeited"
+      | "standings_updated";
+  },
+): Promise<void> {
+  const payload = JSON.stringify(
+    pgMatchNotificationSchema.parse({
+      ...event,
+      emittedAtMs: Date.now(),
+    }),
+  );
+  await client.query("SELECT pg_notify($1, $2)", [REALTIME_MATCH_PG_CHANNEL, payload]);
+}
+
+async function maybeFinalizeMatchAfterSubmission(
+  client: pg.PoolClient,
+  submissionId: string,
+): Promise<void> {
+  const subMeta = await client.query<{ matchId: string | null; kind: string }>(
+    'SELECT "matchId", "kind" FROM "submission" WHERE "id" = $1',
+    [submissionId],
+  );
+  const subRow = subMeta.rows[0];
+  // Run Code (`kind !== 'submit'`) never impacts competitive standings, early completion, or match version.
+  if (!subRow?.matchId || subRow.kind !== "submit") return;
+  const matchId = subRow.matchId;
+
+  // Lock the match row FIRST in its own statement, then evaluate `clock_timestamp()`
+  // in a subsequent statement so lock waits can never backdate deadline/grace checks.
+  const lockedRow = await client.query<{ id: string }>(
+    `SELECT "id" FROM "match" WHERE "id" = $1 FOR NO KEY UPDATE`,
+    [matchId],
+  );
+  if (lockedRow.rowCount === 0) return;
+
+  const locked = await client.query<{
+    id: string;
+    status: string;
+    roomCode: string;
+    rulesSnapshot: unknown;
+    countdownEndsAtMs: number;
+    endsAtMs: number;
+    nowMs: number;
+    pastDeadline: boolean;
+    graceExpired: boolean;
+  }>(
+    `SELECT
+       m."id",
+       m."status",
+       r."code" AS "roomCode",
+       m."rulesSnapshot",
+       (EXTRACT(EPOCH FROM (m."countdownEndsAt" AT TIME ZONE 'UTC')) * 1000)::double precision AS "countdownEndsAtMs",
+       (EXTRACT(EPOCH FROM (m."endsAt" AT TIME ZONE 'UTC')) * 1000)::double precision AS "endsAtMs",
+       (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::double precision AS "nowMs",
+       ((clock_timestamp() AT TIME ZONE 'UTC') >= m."endsAt") AS "pastDeadline",
+       (
+         (clock_timestamp() AT TIME ZONE 'UTC') >= LEAST(
+           m."finalizationGraceEndsAt",
+           COALESCE(m."finalizingAt", m."endsAt") + (
+             GREATEST(
+               5,
+               LEAST(
+                 300,
+                 CASE
+                   WHEN (m."rulesSnapshot"->>'finalizationGraceSeconds') ~ '^[0-9]+$'
+                   THEN (m."rulesSnapshot"->>'finalizationGraceSeconds')::int
+                   ELSE 60
+                 END
+               )
+             ) * INTERVAL '1 second'
+           )
+         )
+       ) AS "graceExpired"
+     FROM "match" m
+     JOIN "room" r ON r."id" = m."roomId"
+     WHERE m."id" = $1`,
+    [matchId],
+  );
+  const matchRow = locked.rows[0];
+  if (!matchRow) return;
+  // Terminal matches (`completed`, `cancelled`, `failed`) are strictly immutable: late worker
+  // results must never alter match status, version, or persisted `finalStandings`.
+  if (matchRow.status !== "active" && matchRow.status !== "finalizing") {
+    return;
+  }
+
+  const remaining = await client.query<{ cnt: number }>(
+    `SELECT COUNT(*)::int AS cnt
+     FROM "submission" s
+     JOIN "match" m ON m."id" = s."matchId"
+     WHERE s."matchId" = $1
+       AND s."kind" = 'submit'
+       AND s."createdAt" < m."endsAt"
+       AND s."status" IN ('queued', 'running')`,
+    [matchRow.id],
+  );
+  const pendingCount = remaining.rows[0]?.cnt ?? 0;
+
+  // 1. Deadline / finalizing completion (either all pre-deadline submissions finished or grace expired).
+  if (
+    (matchRow.status === "finalizing" || (matchRow.status === "active" && matchRow.pastDeadline)) &&
+    (pendingCount === 0 || matchRow.graceExpired)
+  ) {
+    const expiredWithPending = pendingCount > 0 && matchRow.graceExpired;
+    const { persisted } = await computeMatchStandingsInWorkerTx(client, matchRow);
+    const completed = await client.query<{ version: number }>(
+      `UPDATE "match"
+       SET "status" = 'completed',
+           "finalizingAt" = COALESCE("finalizingAt", "endsAt"),
+           "endedAt" = (clock_timestamp() AT TIME ZONE 'UTC'),
+           "endReason" = CASE
+             WHEN $2::boolean THEN 'finalization_grace_expired'
+             ELSE COALESCE("endReason", 'time_expired')
+           END,
+           "finalStandings" = COALESCE("finalStandings", $3::jsonb),
+           "version" = "version" + 1,
+           "updatedAt" = (clock_timestamp() AT TIME ZONE 'UTC')
+       WHERE "id" = $1
+       RETURNING "version"`,
+      [matchRow.id, expiredWithPending, JSON.stringify(persisted)],
+    );
+    const nextVersion = completed.rows[0]?.version;
+    if (nextVersion) {
+      await emitMatchNotify(client, {
+        matchId: matchRow.id,
+        roomCode: matchRow.roomCode,
+        version: nextVersion,
+        status: "completed",
+        type: "match_completed",
+      });
+    }
+    return;
+  }
+
+  // 2. Deadline reached while pre-deadline submissions are still grading -> enter `finalizing`.
+  if (matchRow.status === "active" && matchRow.pastDeadline && pendingCount > 0) {
+    const finalizing = await client.query<{ version: number }>(
+      `UPDATE "match"
+       SET "status" = 'finalizing',
+           "finalizingAt" = COALESCE("finalizingAt", "endsAt"),
+           "version" = "version" + 1,
+           "updatedAt" = (clock_timestamp() AT TIME ZONE 'UTC')
+       WHERE "id" = $1
+       RETURNING "version"`,
+      [matchRow.id],
+    );
+    const nextVersion = finalizing.rows[0]?.version;
+    if (nextVersion) {
+      await emitMatchNotify(client, {
+        matchId: matchRow.id,
+        roomCode: matchRow.roomCode,
+        version: nextVersion,
+        status: "finalizing",
+        type: "match_finalizing",
+      });
+    }
+    return;
+  }
+
+  // 3. Active match early-completion check: end early when all remaining non-forfeited participants
+  // have genuinely solved every assigned problem.
+  if (matchRow.status === "active" && !matchRow.pastDeadline) {
+    const { persisted, allRemainingParticipantsSolvedAll } = await computeMatchStandingsInWorkerTx(
+      client,
+      matchRow,
+    );
+    if (allRemainingParticipantsSolvedAll) {
+      if (pendingCount === 0) {
+        const completed = await client.query<{ version: number }>(
+          `UPDATE "match"
+           SET "status" = 'completed',
+               "finalizingAt" = COALESCE("finalizingAt", (clock_timestamp() AT TIME ZONE 'UTC')),
+               "endedAt" = (clock_timestamp() AT TIME ZONE 'UTC'),
+               "endReason" = 'all_solved',
+               "finalStandings" = COALESCE("finalStandings", $2::jsonb),
+               "version" = "version" + 1,
+               "updatedAt" = (clock_timestamp() AT TIME ZONE 'UTC')
+           WHERE "id" = $1
+           RETURNING "version"`,
+          [matchRow.id, JSON.stringify(persisted)],
+        );
+        const nextVersion = completed.rows[0]?.version;
+        if (nextVersion) {
+          await emitMatchNotify(client, {
+            matchId: matchRow.id,
+            roomCode: matchRow.roomCode,
+            version: nextVersion,
+            status: "completed",
+            type: "match_completed",
+          });
+        }
+        return;
+      }
+
+      // Wait for any out-of-order earlier pending submission before locking final penalties.
+      const finalizing = await client.query<{ version: number }>(
+        `UPDATE "match"
+         SET "status" = 'finalizing',
+             "finalizingAt" = COALESCE("finalizingAt", (clock_timestamp() AT TIME ZONE 'UTC')),
+             "endReason" = 'all_solved',
+             "version" = "version" + 1,
+             "updatedAt" = (clock_timestamp() AT TIME ZONE 'UTC')
+         WHERE "id" = $1
+         RETURNING "version"`,
+        [matchRow.id],
+      );
+      const nextVersion = finalizing.rows[0]?.version;
+      if (nextVersion) {
+        await emitMatchNotify(client, {
+          matchId: matchRow.id,
+          roomCode: matchRow.roomCode,
+          version: nextVersion,
+          status: "finalizing",
+          type: "match_finalizing",
+        });
+      }
+      return;
+    }
+  }
+
+  // 4. Match continues (`active` or `finalizing`): bump version and emit live standings invalidation.
+  const bumped = await client.query<{ version: number }>(
+    `UPDATE "match"
+     SET "version" = "version" + 1,
+         "updatedAt" = (clock_timestamp() AT TIME ZONE 'UTC')
+     WHERE "id" = $1
+     RETURNING "version"`,
+    [matchRow.id],
+  );
+  const nextVersion = bumped.rows[0]?.version;
+  if (nextVersion) {
+    await emitMatchNotify(client, {
+      matchId: matchRow.id,
+      roomCode: matchRow.roomCode,
+      version: nextVersion,
+      status: matchRow.status as "active" | "finalizing",
+      type: "standings_updated",
+    });
+  }
+}
+
+/**
+ * Proactively reconciles matches whose persisted deadline or finalization grace window has
+ * elapsed, persisting immutable `finalStandings` transactionally even when no client is polling.
+ */
+export async function reconcileExpiredMatches(pool: pg.Pool): Promise<number> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    const candidates = await client.query<{
+      id: string;
+      status: string;
+      roomCode: string;
+      rulesSnapshot: unknown;
+      countdownEndsAtMs: number;
+      endsAtMs: number;
+      nowMs: number;
+      pastDeadline: boolean;
+      graceExpired: boolean;
+    }>(
+      `SELECT
+         m."id",
+         m."status",
+         r."code" AS "roomCode",
+         m."rulesSnapshot",
+         (EXTRACT(EPOCH FROM (m."countdownEndsAt" AT TIME ZONE 'UTC')) * 1000)::double precision AS "countdownEndsAtMs",
+         (EXTRACT(EPOCH FROM (m."endsAt" AT TIME ZONE 'UTC')) * 1000)::double precision AS "endsAtMs",
+         (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::double precision AS "nowMs",
+         ((clock_timestamp() AT TIME ZONE 'UTC') >= m."endsAt") AS "pastDeadline",
+         (
+           (clock_timestamp() AT TIME ZONE 'UTC') >= LEAST(
+             m."finalizationGraceEndsAt",
+             COALESCE(m."finalizingAt", m."endsAt") + (
+               GREATEST(
+                 5,
+                 LEAST(
+                   300,
+                   CASE
+                     WHEN (m."rulesSnapshot"->>'finalizationGraceSeconds') ~ '^[0-9]+$'
+                     THEN (m."rulesSnapshot"->>'finalizationGraceSeconds')::int
+                     ELSE 60
+                   END
+                 )
+               ) * INTERVAL '1 second'
+             )
+           )
+         ) AS "graceExpired"
+       FROM "match" m
+       JOIN "room" r ON r."id" = m."roomId"
+       WHERE (m."status" = 'finalizing')
+          OR (m."status" = 'active' AND (clock_timestamp() AT TIME ZONE 'UTC') >= m."endsAt")
+       ORDER BY m."endsAt" ASC
+       FOR NO KEY UPDATE OF m SKIP LOCKED
+       LIMIT 25`,
+    );
+
+    let transitioned = 0;
+
+    for (const row of candidates.rows) {
+      const remaining = await client.query<{ cnt: number }>(
+        `SELECT COUNT(*)::int AS cnt
+         FROM "submission" s
+         JOIN "match" m ON m."id" = s."matchId"
+         WHERE s."matchId" = $1
+           AND s."kind" = 'submit'
+           AND s."createdAt" < m."endsAt"
+           AND s."status" IN ('queued', 'running')`,
+        [row.id],
+      );
+      const pendingCount = remaining.rows[0]?.cnt ?? 0;
+
+      if (pendingCount === 0 || row.graceExpired) {
+        const expiredWithPending = pendingCount > 0 && row.graceExpired;
+        const { persisted } = await computeMatchStandingsInWorkerTx(client, row);
+        const completed = await client.query<{ version: number }>(
+          `UPDATE "match"
+           SET "status" = 'completed',
+               "finalizingAt" = COALESCE("finalizingAt", "endsAt"),
+               "endedAt" = (clock_timestamp() AT TIME ZONE 'UTC'),
+               "endReason" = CASE
+                 WHEN $2::boolean THEN 'finalization_grace_expired'
+                 ELSE COALESCE("endReason", 'time_expired')
+               END,
+               "finalStandings" = COALESCE("finalStandings", $3::jsonb),
+               "version" = "version" + 1,
+               "updatedAt" = (clock_timestamp() AT TIME ZONE 'UTC')
+           WHERE "id" = $1
+           RETURNING "version"`,
+          [row.id, expiredWithPending, JSON.stringify(persisted)],
+        );
+        const nextVersion = completed.rows[0]?.version;
+        if (nextVersion) {
+          transitioned++;
+          await emitMatchNotify(client, {
+            matchId: row.id,
+            roomCode: row.roomCode,
+            version: nextVersion,
+            status: "completed",
+            type: "match_completed",
+          });
+        }
+      } else if (row.status === "active" && row.pastDeadline) {
+        const finalizing = await client.query<{ version: number }>(
+          `UPDATE "match"
+           SET "status" = 'finalizing',
+               "finalizingAt" = COALESCE("finalizingAt", "endsAt"),
+               "version" = "version" + 1,
+               "updatedAt" = (clock_timestamp() AT TIME ZONE 'UTC')
+           WHERE "id" = $1
+           RETURNING "version"`,
+          [row.id],
+        );
+        const nextVersion = finalizing.rows[0]?.version;
+        if (nextVersion) {
+          transitioned++;
+          await emitMatchNotify(client, {
+            matchId: row.id,
+            roomCode: row.roomCode,
+            version: nextVersion,
+            status: "finalizing",
+            type: "match_finalizing",
+          });
+        }
+      }
+    }
+
+    await client.query("COMMIT");
+    return transitioned;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 async function emitSubmissionNotify(
@@ -182,6 +711,8 @@ export async function reclaimExhaustedExpiredJobs(pool: pg.Pool): Promise<number
         statusSeq: computeSubmissionStatusSeq("failed", row.attemptCount),
         isSimulated,
       });
+
+      await maybeFinalizeMatchAfterSubmission(client, row.submissionId);
     }
 
     await client.query("COMMIT");
@@ -489,6 +1020,8 @@ export async function completeExecutionJob(
       isSimulated: params.job.isSimulated,
     });
 
+    await maybeFinalizeMatchAfterSubmission(client, params.job.submissionId);
+
     await client.query("COMMIT");
     return { committed: true };
   } catch (error) {
@@ -615,6 +1148,8 @@ export async function failExecutionJobAttempt(
       isSimulated: params.job.isSimulated,
     });
 
+    await maybeFinalizeMatchAfterSubmission(client, params.job.submissionId);
+
     await client.query("COMMIT");
     return { status: "dead_letter" };
   } catch (error) {
@@ -695,7 +1230,7 @@ export async function runRetentionCleanup(
     [practiceDraftCutoff.toISOString(), batchLimit],
   );
 
-  // 4. Delete expired match drafts older than retention window, NEVER deleting drafts for active open rooms.
+  // 4. Delete expired match drafts older than retention window, NEVER deleting drafts for active open rooms or non-terminal matches.
   const matchDraftsRes = await pool.query(
     `DELETE FROM "code_draft"
      WHERE "id" IN (
@@ -709,6 +1244,12 @@ export async function runRetentionCleanup(
            WHERE (r."id" = d."matchId" OR r."code" = d."matchId")
              AND r."status" <> 'closed'
              AND r."expiresAt" > (NOW() AT TIME ZONE 'UTC')
+         )
+         AND NOT EXISTS (
+           SELECT 1
+           FROM "match" m
+           WHERE m."id" = d."matchId"
+             AND m."status" IN ('countdown', 'active', 'finalizing')
          )
        ORDER BY d."updatedAt" ASC
        LIMIT $2

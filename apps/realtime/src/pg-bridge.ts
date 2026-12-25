@@ -1,11 +1,14 @@
 import pg from "pg";
 import {
+  pgMatchNotificationSchema,
   pgRoomNotificationSchema,
   pgSessionNotificationSchema,
   pgSubmissionNotificationSchema,
+  REALTIME_MATCH_PG_CHANNEL,
   REALTIME_PG_CHANNEL,
   REALTIME_SESSION_PG_CHANNEL,
   REALTIME_SUBMISSION_PG_CHANNEL,
+  type PgMatchNotification,
   type PgRoomNotification,
   type PgSessionNotification,
   type PgSubmissionNotification,
@@ -16,6 +19,7 @@ export type PgBridgeOptions = {
   onRoomNotification: (notification: PgRoomNotification) => void;
   onSessionNotification: (notification: PgSessionNotification) => void;
   onSubmissionNotification?: (notification: PgSubmissionNotification) => void;
+  onMatchNotification?: (notification: PgMatchNotification) => void;
   onHealthChange: (healthy: boolean) => void;
   clientFactory?: (connectionString: string) => pg.Client;
   reconnectBaseMs?: number;
@@ -97,6 +101,14 @@ export function createPgNotificationBridge(options: PgBridgeOptions) {
       if (parsed.success) {
         options.onSubmissionNotification?.(parsed.data);
       }
+      return;
+    }
+
+    if (message.channel === REALTIME_MATCH_PG_CHANNEL) {
+      const parsed = pgMatchNotificationSchema.safeParse(parsedJson);
+      if (parsed.success) {
+        options.onMatchNotification?.(parsed.data);
+      }
     }
   }
 
@@ -135,6 +147,7 @@ export function createPgNotificationBridge(options: PgBridgeOptions) {
       await nextClient.query(`LISTEN ${REALTIME_PG_CHANNEL}`);
       await nextClient.query(`LISTEN ${REALTIME_SESSION_PG_CHANNEL}`);
       await nextClient.query(`LISTEN ${REALTIME_SUBMISSION_PG_CHANNEL}`);
+      await nextClient.query(`LISTEN ${REALTIME_MATCH_PG_CHANNEL}`);
       if (stopped || client !== nextClient) {
         detachClient(nextClient);
         return false;

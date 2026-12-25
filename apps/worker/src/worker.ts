@@ -13,6 +13,7 @@ import {
   completeExecutionJob,
   failExecutionJobAttempt,
   reclaimExhaustedExpiredJobs,
+  reconcileExpiredMatches,
   renewExecutionJobLease,
   runRetentionCleanup,
   type ClaimedExecutionJob,
@@ -138,6 +139,7 @@ export function createExecutionWorker(options: ExecutionWorkerOptions) {
     pumping = true;
     try {
       await reclaimExhaustedExpiredJobs(pool).catch(() => {});
+      await reconcileExpiredMatches(pool).catch(() => {});
 
       while (!stopping && activeJobPromises.size < config.maxConcurrency) {
         const job = await claimNextExecutionJob(pool, {

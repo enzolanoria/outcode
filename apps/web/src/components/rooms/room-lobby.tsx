@@ -31,6 +31,7 @@ import {
 import { ProfileAvatar } from "@/components/account/profile-avatar";
 import { Dialog } from "@/components/ui/dialog";
 import { Button, ButtonLink, Eyebrow } from "@/components/ui/primitives";
+import { isCompetitiveModeSupported } from "@/config/matches";
 import { languages, skills } from "@/config/profile";
 import type { RoomMemberSnapshot, RoomMode, RoomSnapshot } from "@/config/rooms";
 import { useRoomRealtime } from "@/hooks/use-room-realtime";
@@ -57,11 +58,20 @@ import { RoomConnectionBadge, RoomPresenceBadge } from "./room-status-badges";
 type BusyAction =
   "ready" | "settings" | "kick" | "transfer" | "start" | "return" | "close" | "leave" | null;
 
-export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }) {
+export function RoomLobby({
+  initialSnapshot,
+  competitiveExecution = { enabled: false, message: null },
+  allowLegacyStaging = false,
+}: {
+  initialSnapshot: RoomSnapshot;
+  competitiveExecution?: { enabled: boolean; message: string | null };
+  allowLegacyStaging?: boolean;
+}) {
   const router = useRouter();
   const mutatingRef = useRef(false);
   const requestSeqRef = useRef(0);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const navigatedMatchRef = useRef<string | null>(null);
 
   const [snapshotOverride, setSnapshotOverride] = useState<{
     base: RoomSnapshot;
@@ -157,6 +167,23 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
     onTerminal: handleTerminalOutcome,
     onSyncIssueChange: (issue) => setSyncIssue((current) => (current === issue ? current : issue)),
   });
+
+  // Automatically transition all room participants into the competitive match arena
+  // as soon as realtime updates or HTTP polling report an active match.
+  useEffect(() => {
+    const matchId = snapshot.activeMatchId;
+    const matchStatus = snapshot.activeMatchStatus;
+    if (
+      snapshot.status === "in_progress" &&
+      matchId &&
+      (matchStatus === "countdown" || matchStatus === "active" || matchStatus === "finalizing") &&
+      navigatedMatchRef.current !== matchId
+    ) {
+      navigatedMatchRef.current = matchId;
+      stopPolling();
+      router.push(`/matches/${matchId}`);
+    }
+  }, [router, snapshot.activeMatchId, snapshot.activeMatchStatus, snapshot.status, stopPolling]);
 
   const busy = busyAction !== null;
 
@@ -425,46 +452,104 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
   }
 
   function handleStartMatch() {
+    if (!isCompetitiveModeSupported(snapshot.mode)) {
+      if (allowLegacyStaging) {
+        void runMutation(
+          "start",
+          () => startRoomAction({ code: snapshot.code }),
+          async (result, seq) => {
+            if (result.status === "started") {
+              applySnapshot(result.snapshot);
+            } else {
+              await syncLatestSnapshot(
+                seq,
+                result.status === "invalid" ? result.error : "Could not stage match.",
+              );
+            }
+          },
+          "Could not stage match right now.",
+        );
+        return;
+      }
+      setError("Only Code Rush is playable right now. Switch the room mode to Code Rush to start.");
+      return;
+    }
+
     void runMutation(
       "start",
-      () => startRoomAction({ code: snapshot.code }),
-      async (result, seq) => {
-        switch (result.status) {
-          case "started":
-            applySnapshot(result.snapshot);
-            setFeedback("Match staged. The room is now locked.");
-            return;
-          case "not_enough_players":
-            await syncLatestSnapshot(
-              seq,
-              `Need at least ${result.minPlayers} players to start. Lobby refreshed.`,
-            );
-            return;
-          case "players_not_ready":
-            await syncLatestSnapshot(
-              seq,
-              "Not all players are ready yet. Lobby state has been refreshed.",
-            );
-            return;
-          case "forbidden":
-            await syncLatestSnapshot(seq, "Only the current host can start the match.");
-            return;
-          case "not_waiting":
-            await syncLatestSnapshot(seq, "Room status changed. Lobby refreshed.");
-            return;
-          case "closed":
-          case "kicked":
-          case "not_member":
-          case "not_found":
-            stopPolling();
-            router.refresh();
-            return;
-          case "invalid":
-            setError(result.error);
-            return;
+      async () => {
+        const response = await fetch("/api/matches", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({ roomCode: snapshot.code }),
+        });
+        let body: Record<string, unknown>;
+        try {
+          body = (await response.json()) as Record<string, unknown>;
+        } catch {
+          body = {};
         }
+        return { httpStatus: response.status, body };
       },
-      "Could not stage the match right now. Try again.",
+      async ({ httpStatus, body }, seq) => {
+        const status = typeof body.status === "string" ? body.status : "unknown";
+        const message =
+          typeof body.error === "string" ? body.error : "Could not start the competitive match.";
+
+        if (httpStatus === 201 && status === "ok") {
+          const matchObj = body.match as { id?: string } | undefined;
+          if (matchObj?.id) {
+            navigatedMatchRef.current = matchObj.id;
+            stopPolling();
+            router.push(`/matches/${matchObj.id}`);
+            return;
+          }
+        }
+
+        if (status === "match_already_active" && typeof body.activeMatchId === "string") {
+          navigatedMatchRef.current = body.activeMatchId;
+          stopPolling();
+          router.push(`/matches/${body.activeMatchId}`);
+          return;
+        }
+
+        if (status === "execution_unavailable" || status === "insufficient_problems") {
+          setError(message);
+          return;
+        }
+
+        if (status === "unauthorized") {
+          stopPolling();
+          router.push("/login");
+          return;
+        }
+
+        if (
+          status === "closed" ||
+          status === "kicked" ||
+          status === "not_member" ||
+          status === "not_found"
+        ) {
+          stopPolling();
+          router.refresh();
+          return;
+        }
+
+        if (
+          status === "not_enough_players" ||
+          status === "too_many_players" ||
+          status === "players_not_ready" ||
+          status === "forbidden" ||
+          status === "not_waiting"
+        ) {
+          await syncLatestSnapshot(seq, message);
+          return;
+        }
+
+        setError(message);
+      },
+      "Could not start the match right now. Try again.",
     );
   }
 
@@ -483,6 +568,12 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
             return;
           case "not_in_progress":
             await syncLatestSnapshot(seq, "The room is already back in the waiting lobby.");
+            return;
+          case "match_in_progress":
+            await syncLatestSnapshot(
+              seq,
+              "Finish or cancel the active competitive match before returning to the lobby.",
+            );
             return;
           case "closed":
           case "kicked":
@@ -514,6 +605,12 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
             return;
           case "forbidden":
             await syncLatestSnapshot(seq, "Only the current host can close this room.");
+            return;
+          case "match_in_progress":
+            await syncLatestSnapshot(
+              seq,
+              "An active or finalizing competitive match cannot be closed by the host.",
+            );
             return;
           case "kicked":
           case "not_member":
@@ -820,13 +917,29 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
           </ul>
 
           <div className="room-start-bar">
-            {snapshot.canStart ? (
+            {!isCompetitiveModeSupported(snapshot.mode) ? (
+              <p className="room-inline-notice" role="status">
+                <AlertCircle size={16} aria-hidden="true" />
+                <span>
+                  {mode.name} is an upcoming mode and is not yet playable. Switch the room mode to{" "}
+                  <strong>Code Rush</strong> to start a live match.
+                </span>
+              </p>
+            ) : !competitiveExecution.enabled ? (
+              <p className="room-inline-notice" role="status">
+                <AlertCircle size={16} aria-hidden="true" />
+                <span>
+                  {competitiveExecution.message ??
+                    "Competitive matches require genuine isolated code execution, which is currently disabled."}
+                </span>
+              </p>
+            ) : snapshot.canStart ? (
               <p className="room-eligibility-ready" role="status">
                 <CheckCircle2 size={16} aria-hidden="true" />
                 <span>
                   {snapshot.viewer.isHost
-                    ? "All players are ready. You can stage the match."
-                    : "All players are ready. Waiting for the host to start."}
+                    ? "All players are ready. Start Code Rush to launch the 5-second countdown."
+                    : "All players are ready. Waiting for the host to start Code Rush."}
                 </span>
               </p>
             ) : (
@@ -841,10 +954,15 @@ export function RoomLobby({ initialSnapshot }: { initialSnapshot: RoomSnapshot }
                 <Button
                   onClick={handleStartMatch}
                   loading={busyAction === "start"}
-                  disabled={busy || !snapshot.canStart}
+                  disabled={
+                    busy ||
+                    !snapshot.canStart ||
+                    !isCompetitiveModeSupported(snapshot.mode) ||
+                    !competitiveExecution.enabled
+                  }
                 >
                   <Play size={17} aria-hidden="true" />
-                  {busyAction === "start" ? "Staging match..." : "Start match"}
+                  {busyAction === "start" ? "Starting match..." : "Start match"}
                 </Button>
               ) : (
                 <Button

@@ -352,7 +352,10 @@ export function computeRecommendedNextSlugs(
   return [...ready, ...fallback].slice(0, Math.max(0, limit));
 }
 
-export type MarkdownInlineToken = { type: "text"; value: string } | { type: "code"; value: string };
+export type MarkdownInlineToken =
+  | { type: "text"; value: string }
+  | { type: "strong"; value: string }
+  | { type: "code"; value: string };
 
 export type MarkdownBlock =
   | { type: "heading"; text: string }
@@ -365,7 +368,20 @@ export function tokenizeInlineCode(text: string): MarkdownInlineToken[] {
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i];
     if (!part) continue;
-    tokens.push({ type: i % 2 === 1 ? "code" : "text", value: part });
+    if (i % 2 === 1) {
+      tokens.push({ type: "code", value: part });
+      continue;
+    }
+    const boldParts = part.split("**");
+    if (boldParts.length >= 3 && boldParts.length % 2 === 1) {
+      for (let j = 0; j < boldParts.length; j++) {
+        const segment = boldParts[j];
+        if (!segment) continue;
+        tokens.push({ type: j % 2 === 1 ? "strong" : "text", value: segment });
+      }
+    } else {
+      tokens.push({ type: "text", value: part });
+    }
   }
   return tokens;
 }

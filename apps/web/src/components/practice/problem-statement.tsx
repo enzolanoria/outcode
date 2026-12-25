@@ -21,11 +21,42 @@ function InlineTokens({ tokens }: { tokens: MarkdownInlineToken[] }) {
           <code key={idx} className="practice-inline-code">
             {token.value}
           </code>
+        ) : token.type === "strong" ? (
+          <strong key={idx}>{token.value}</strong>
         ) : (
           <span key={idx}>{token.value}</span>
         ),
       )}
     </>
+  );
+}
+
+export function MarkdownBlocks({ markdown }: { markdown: string }) {
+  const blocks = useMemo(() => parseProblemMarkdown(markdown), [markdown]);
+  return (
+    <div className="practice-markdown">
+      {blocks.map((block, index) => {
+        if (block.type === "heading") {
+          return <h2 key={index}>{block.text}</h2>;
+        }
+        if (block.type === "list") {
+          return (
+            <ul key={index}>
+              {block.items.map((item, itemIdx) => (
+                <li key={itemIdx}>
+                  <InlineTokens tokens={item} />
+                </li>
+              ))}
+            </ul>
+          );
+        }
+        return (
+          <p key={index}>
+            <InlineTokens tokens={block.tokens} />
+          </p>
+        );
+      })}
+    </div>
   );
 }
 

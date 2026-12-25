@@ -152,7 +152,7 @@ test(
       );
 
       await t.test(
-        "renders all 105 PostgreSQL problems and 5 curriculum tracks on /practice, hides all hidden tests, removes global nav on workbench, and reports disabled execution cleanly",
+        "renders all 119 PostgreSQL problems and 5 curriculum tracks on /practice, hides all hidden tests, removes global nav on workbench, and reports disabled execution cleanly",
         async () => {
           const listRes = await globalThis.fetch(base + "/practice", {
             headers: { Cookie: alice.cookie },

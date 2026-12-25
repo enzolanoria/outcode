@@ -18,7 +18,11 @@ import {
   type SubmissionStatus,
   type SubmissionVerdict,
 } from "@/config/execution";
-import { resolveSubmissionExecutionAvailability } from "./engine";
+import {
+  resolveCompetitiveExecutionAvailability,
+  resolveSubmissionExecutionAvailability,
+} from "./engine";
+import { authorizeCompetitiveSubmissionInTx, resolveAuthoritativeTxNow } from "../matches/service";
 import type { CreateSubmissionInput } from "./validation";
 
 const GLOBAL_QUEUE_ADVISORY_LOCK_KEY = 706_001;
@@ -36,6 +40,7 @@ type EvaluationConfigRecord = {
 
 function computeSubmissionPayloadHash(input: {
   problemId: string;
+  matchId: string | null;
   kind: SubmissionKind;
   language: ExecutionLanguage;
   sourceCode: string;
@@ -45,6 +50,7 @@ function computeSubmissionPayloadHash(input: {
     .update(
       JSON.stringify({
         problemId: input.problemId,
+        matchId: input.matchId,
         kind: input.kind,
         language: input.language,
         sourceCode: input.sourceCode,
@@ -92,6 +98,7 @@ type SubmissionDetailRow = Prisma.SubmissionGetPayload<{
     id: true;
     userId: true;
     problemId: true;
+    matchId: true;
     kind: true;
     language: true;
     sourceCode: true;
@@ -137,6 +144,7 @@ const SUBMISSION_DETAIL_SELECT = {
   id: true,
   userId: true,
   problemId: true,
+  matchId: true,
   kind: true,
   language: true,
   sourceCode: true,
@@ -249,6 +257,12 @@ export type CreateSubmissionResult =
   | { status: "idempotency_conflict" }
   | { status: "execution_disabled"; message: string }
   | { status: "not_found" }
+  | { status: "match_not_found"; message: string }
+  | { status: "match_forbidden"; message: string }
+  | { status: "match_not_active"; message: string }
+  | { status: "match_deadline_passed"; message: string }
+  | { status: "match_ended"; message: string }
+  | { status: "problem_not_in_match"; message: string }
   | { status: "unsupported_language"; supportedLanguages: ExecutionLanguage[] }
   | { status: "concurrency_limit"; kind: SubmissionKind }
   | { status: "queue_full" };
@@ -260,10 +274,15 @@ export async function createSubmissionAndEnqueueJob(
   options?: {
     env?: Record<string, string | undefined>;
     maxGlobalQueued?: number;
+    now?: () => Date;
   },
 ): Promise<CreateSubmissionResult> {
   const env = options?.env ?? process.env;
-  const availability = resolveSubmissionExecutionAvailability(env);
+  const matchId = input.matchId?.trim() || null;
+
+  const availability = matchId
+    ? resolveCompetitiveExecutionAvailability(env)
+    : resolveSubmissionExecutionAvailability(env);
   if (!availability.enabled) {
     return {
       status: "execution_disabled",
@@ -276,45 +295,87 @@ export async function createSubmissionAndEnqueueJob(
   const clientRequestId = input.clientRequestId?.trim() || null;
 
   return prisma.$transaction(async (tx) => {
-    // Lock hierarchy: acting user row first, then global queue advisory lock.
+    // Lock hierarchy: acting user row first, then match row (if competitive), then global queue lock.
     await tx.$queryRaw`SELECT "id" FROM "user" WHERE "id" = ${userId} FOR NO KEY UPDATE`;
 
-    const problem = await tx.problem.findFirst({
-      where: {
-        slug: input.problemSlug,
-        isPublished: true,
-        activeRevisionId: { not: null },
-      },
-      select: {
-        id: true,
-        slug: true,
-        title: true,
-        supportedLanguages: true,
-        activeRevision: {
-          select: {
-            id: true,
-            version: true,
-            baseTimeLimitMs: true,
-            baseMemoryLimitKb: true,
+    let problemId: string;
+    let problemRevisionId: string;
+    let problemVersion: number;
+    let baseTimeLimitMs: number;
+    let baseMemoryLimitKb: number;
+    let now: Date;
+
+    if (matchId) {
+      const matchAuth = await authorizeCompetitiveSubmissionInTx(tx, {
+        userId,
+        matchId,
+        problemSlug: input.problemSlug,
+        language: input.language,
+        now: options?.now,
+      });
+      if (!matchAuth.allowed) {
+        if (matchAuth.reason === "unsupported_language") {
+          return {
+            status: "unsupported_language" as const,
+            supportedLanguages: matchAuth.supportedLanguages ?? [],
+          };
+        }
+        return {
+          status: matchAuth.reason,
+          message: matchAuth.message,
+        };
+      }
+      problemId = matchAuth.problemId;
+      problemRevisionId = matchAuth.problemRevisionId;
+      problemVersion = matchAuth.problemVersion;
+      baseTimeLimitMs = matchAuth.baseTimeLimitMs;
+      baseMemoryLimitKb = matchAuth.baseMemoryLimitKb;
+      now = matchAuth.authoritativeNow;
+    } else {
+      now = await resolveAuthoritativeTxNow(tx, { now: options?.now });
+      const problem = await tx.problem.findFirst({
+        where: {
+          slug: input.problemSlug,
+          isPublished: true,
+          activeRevisionId: { not: null },
+        },
+        select: {
+          id: true,
+          slug: true,
+          title: true,
+          supportedLanguages: true,
+          activeRevision: {
+            select: {
+              id: true,
+              version: true,
+              baseTimeLimitMs: true,
+              baseMemoryLimitKb: true,
+            },
           },
         },
-      },
-    });
+      });
 
-    if (!problem?.activeRevision) {
-      return { status: "not_found" as const };
-    }
+      if (!problem?.activeRevision) {
+        return { status: "not_found" as const };
+      }
 
-    const supported = problem.supportedLanguages as ExecutionLanguage[];
-    if (supported.length > 0 && !supported.includes(input.language)) {
-      return {
-        status: "unsupported_language" as const,
-        supportedLanguages: supported,
-      };
+      const supported = problem.supportedLanguages as ExecutionLanguage[];
+      if (supported.length > 0 && !supported.includes(input.language)) {
+        return {
+          status: "unsupported_language" as const,
+          supportedLanguages: supported,
+        };
+      }
+      problemId = problem.id;
+      problemRevisionId = problem.activeRevision.id;
+      problemVersion = problem.activeRevision.version;
+      baseTimeLimitMs = problem.activeRevision.baseTimeLimitMs;
+      baseMemoryLimitKb = problem.activeRevision.baseMemoryLimitKb;
     }
 
     const payloadHash = computeSubmissionPayloadHash({
-      problemId: problem.id,
+      problemId,
+      matchId,
       kind: input.kind,
       language: input.language,
       sourceCode: input.sourceCode,
@@ -333,6 +394,7 @@ export async function createSubmissionAndEnqueueJob(
           readExecutionMeta(existing.evaluationConfig).payloadHash ??
           computeSubmissionPayloadHash({
             problemId: existing.problemId,
+            matchId: existing.matchId,
             kind: existing.kind as SubmissionKind,
             language: existing.language as ExecutionLanguage,
             sourceCode: existing.sourceCode,
@@ -372,16 +434,16 @@ export async function createSubmissionAndEnqueueJob(
 
     const effectiveLimits = computeEffectiveExecutionLimits(
       input.language,
-      problem.activeRevision.baseTimeLimitMs,
-      problem.activeRevision.baseMemoryLimitKb,
+      baseTimeLimitMs,
+      baseMemoryLimitKb,
     );
 
     const evaluationConfig: EvaluationConfigRecord = {
       engineMode: availability.mode,
       isSimulated: availability.isSimulated,
-      problemVersion: problem.activeRevision.version,
-      baseTimeLimitMs: problem.activeRevision.baseTimeLimitMs,
-      baseMemoryLimitKb: problem.activeRevision.baseMemoryLimitKb,
+      problemVersion,
+      baseTimeLimitMs,
+      baseMemoryLimitKb,
       effectiveLimits,
       normalization: "crlf_trim_trailing_ws_eof",
       payloadHash,
@@ -390,8 +452,9 @@ export async function createSubmissionAndEnqueueJob(
     const created = await tx.submission.create({
       data: {
         userId,
-        problemId: problem.id,
-        problemRevisionId: problem.activeRevision.id,
+        problemId,
+        problemRevisionId,
+        matchId,
         kind: input.kind,
         language: input.language,
         sourceCode: input.sourceCode,
@@ -399,6 +462,7 @@ export async function createSubmissionAndEnqueueJob(
         clientRequestId,
         evaluationConfig,
         status: "queued",
+        createdAt: now,
       },
       select: SUBMISSION_DETAIL_SELECT,
     });
@@ -415,13 +479,13 @@ export async function createSubmissionAndEnqueueJob(
     const notification = pgSubmissionNotificationSchema.parse({
       submissionId: created.id,
       userId,
-      problemId: problem.id,
+      problemId,
       kind: input.kind,
       status: "queued",
       verdict: null,
       statusSeq: computeSubmissionStatusSeq("queued", 0),
       isSimulated: availability.isSimulated,
-      emittedAtMs: Date.now(),
+      emittedAtMs: now.getTime(),
     });
 
     // Transactional PostgreSQL NOTIFY: delivered only after COMMIT, discarded on ROLLBACK.
@@ -455,13 +519,14 @@ export async function getAuthorizedSubmissionById(
 export async function listAuthorizedSubmissions(
   prisma: PrismaClient,
   userId: string,
-  options: { problemSlug?: string; limit?: number } = {},
+  options: { problemSlug?: string; matchId?: string | null; limit?: number } = {},
 ): Promise<SubmissionListItem[]> {
   const take = Math.min(50, Math.max(1, options.limit ?? 20));
   const rows = await prisma.submission.findMany({
     where: {
       userId,
       ...(options.problemSlug ? { problem: { slug: options.problemSlug } } : {}),
+      ...(options.matchId !== undefined ? { matchId: options.matchId } : {}),
     },
     orderBy: { createdAt: "desc" },
     take,

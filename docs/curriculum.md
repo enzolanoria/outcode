@@ -20,9 +20,9 @@ Curriculum alignment was informed by:
 | CC100   | Web Fundamentals               | Upcoming | 0                  | 30               | Semantic HTML, forms/tables, CSS box model, Flexbox, Grid, responsive layouts (Web Playground planned)                        |
 | CC101   | Programming Fundamentals       | Active   | 73                 | 73               | Exact 8-lesson CodeChum C++ sequence (Fundamentals, Operators, Strings, Typecasting, Libraries, Selection, Iteration, Arrays) |
 | CC102   | Advanced Computer Programming  | Active   | 12 primary (14)    | 70               | Functions, scope, strings, 2D arrays, sets/maps, C++ pointers/structs, Python collections, recursion                          |
-| CC103   | Data Structures and Algorithms | Active   | 16                 | 90               | Binary search, sliding window, linked lists, stacks, queues, deques, sorting, hashing, BST, heaps, graphs                     |
-| Explore | Beyond the Curriculum          | Active   | 4 primary (7)      | 50               | Greedy, dynamic programming, number theory/sieve, bit manipulation, and competitive challenges                                |
-| **All** | **Unique published problems**  | —        | **105**            | **313**          | Single source of truth per problem; cross-track placements never duplicate problem rows or test cases                         |
+| CC103   | Data Structures and Algorithms | Active   | 23                 | 90               | Binary search, sliding window, linked lists, stacks, queues, deques, sorting, hashing, BST, heaps, graphs, shortest paths     |
+| Explore | Beyond the Curriculum          | Active   | 11 primary (16)    | 50               | Greedy, dynamic programming, backtracking, shortest-path grids, number theory/sieve, bit manipulation, competitive challenges |
+| **All** | **Unique published problems**  | —        | **119**            | **313**          | Single source of truth per problem; cross-track placements never duplicate problem rows or test cases                         |
 
 \*Parenthesized counts include cross-track placements (for example, `pair-signal` and `bracket-audit` have primary placement in CC103 and secondary placement in CC102; `deploy-windows`, `relay-grid`, and `course-prereq-order` appear in both CC103 and Explore).
 
@@ -47,7 +47,7 @@ Every CC101 problem is audited so it is solvable using only concepts from its cu
 
 Because first-semester CC101 uses C++ (CodeChum) while available CC102 review material indicates Python may be used in second-semester CC102, Outcode intentionally supports both **C++** and **Python** (plus **JavaScript** for language-independent challenges):
 
-- 103 of the 105 problems accept C++ (GCC), Python 3, and JavaScript (Node.js) (with CC101 defaulting to C++).
+- 117 of the 119 problems accept C++ (GCC), Python 3, and JavaScript (Node.js) (including all 15 Hard problems used in Code Rush competitive matches, with CC101 defaulting to C++).
 - 2 CC102 problems are explicitly language-focused:
   - `roster-tag-reconciler` — Python-only (sets, tuples, and dictionaries).
   - `range-reverse-ops` — C++-only (pointer/iterator range manipulation and references).
@@ -65,10 +65,10 @@ Standard input/output judging validates functional correctness and asymptotic ru
 
 ## Verification & remaining limitations
 
-- **Verified catalog integrity:** All **105** unique problems (**73** CC101 across 8 exact lessons `8/9/6/5/9/12/12/12`, **12** CC102 primary, **16** CC103, **4** Explore primary) and **768** test cases (**234** public, **534** hidden; every problem has at least 2 public and 5 hidden cases) are verified against independent reference solvers (`CURATED_REFERENCE_SOLVERS`) with 0 mismatches, exact `starterCode` / `supportedLanguages` parity, minimal-header CC101 C++ starter checks, non-harder prerequisite alignment, same/earlier lesson CC101 prerequisite ordering, and a 3-color DFS check confirming 0 circular prerequisites.
+- **Verified catalog integrity:** All **119** unique problems (**73** CC101 across 8 exact lessons `8/9/6/5/9/12/12/12`, **12** CC102 primary, **23** CC103, **11** Explore primary; **15** tri-language Hard problems) and **880** active test cases (**262** public, **618** hidden; every problem has at least 2 public and 5 hidden cases) are verified against independent reference solvers (`CURATED_REFERENCE_SOLVERS`) with 0 mismatches, exact `starterCode` / `supportedLanguages` parity, minimal-header CC101 C++ starter checks, non-harder prerequisite alignment, same/earlier lesson CC101 prerequisite ordering, and a 3-color DFS check confirming 0 circular prerequisites.
+- **Genuine sandbox validation:** All 105 Phase 06 problems (`311 / 311` problem-language pairs, `2,276 / 2,276` test-case executions) passed genuine Piston execution in Phase 06E, and all 14 Phase 07D Hard problems (`42 / 42` problem-language pairs, `336 / 336` test-case executions, `42 / 42` starter templates) passed genuine Piston execution in Phase 07D (`g++ 13.3.0`, `python3 3.12.3`, `Node.js 24.24.0` LTS) on `outcode_test`.
 - **Remaining limitations:**
-  - Real code execution and public execution remain disabled (`EXECUTION_ENGINE=disabled`, `EXECUTION_PUBLIC_ENABLED=false`) pending isolated sandbox provisioning and security verification (Phase 06E).
-  - Reference-solution verification currently executes TypeScript reference solvers (`CURATED_REFERENCE_SOLVERS`) against all 768 test cases; actual compiled C++ (`g++`) reference-solution execution against the starter templates is deferred to Phase 06E once the isolated execution sandbox is provisioned.
+  - Real code execution and public execution remain disabled by default (`EXECUTION_ENGINE=disabled`, `EXECUTION_PUBLIC_ENABLED=false`) until a dedicated remote production host passes an independent production security review.
   - Monaco ships selective ESM bundles for Python, C++, and JavaScript with local `editor.worker.js` and custom snippets (not full language-server semantic type checking).
-  - Step-through breakpoints, live variable inspection, and call-stack debuggers remain deferred beyond Phase 06D (standard I/O sandbox execution does not support interactive DAP sessions).
+  - Step-through breakpoints, live variable inspection, and call-stack debuggers remain deferred beyond Phase 07 (standard I/O sandbox execution does not support interactive DAP sessions).
   - BatStateU BSCS course alignment is research-informed preparation rather than an officially verified university syllabus.

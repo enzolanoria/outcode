@@ -13,6 +13,11 @@
       "types": "./src/tickets.ts",
       "import": "./dist/tickets.js",
       "default": "./dist/tickets.js"
+    },
+    "./scoring": {
+      "types": "./src/scoring.ts",
+      "import": "./dist/scoring.js",
+      "default": "./dist/scoring.js"
     }
   },
   "scripts": {

@@ -8,6 +8,7 @@
 @import "./first-commit.css";
 @import "./rooms.css";
 @import "./practice.css";
+@import "./arena.css";
 
 @theme static {
   --color-base: #210f18;

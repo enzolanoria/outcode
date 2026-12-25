@@ -109,6 +109,7 @@ model PlayerProfile {
   firstCommitAttempt FirstCommitAttempt?
   hostedRooms        Room[]
   roomMemberships    RoomMember[]
+  matchParticipants  MatchParticipant[]
   codeDrafts         CodeDraft[]
   submissions        Submission[]
   integrityEvents    IntegrityEvent[]
@@ -169,6 +170,7 @@ model Room {
   updatedAt  DateTime      @updatedAt
 
   members RoomMember[]
+  matches Match[]
 
   @@index([status, expiresAt])
   @@index([hostUserId])
@@ -310,6 +312,7 @@ model Problem {
   unlockedBy      ProblemPrerequisite[]   @relation("ProblemIsPrerequisiteFor")
   drafts          CodeDraft[]
   submissions     Submission[]
+  matchProblems   MatchProblem[]
   integrityEvents IntegrityEvent[]
 
   @@index([isPublished, difficulty])
@@ -374,6 +377,7 @@ model ProblemRevision {
   activeFor       Problem?          @relation("ActiveProblemRevision")
   testCases       ProblemTestCase[]
   submissions     Submission[]
+  matchProblems   MatchProblem[]
 
   @@unique([problemId, version])
   @@unique([id, problemId])
@@ -444,12 +448,14 @@ model Submission {
   player          PlayerProfile          @relation(fields: [userId], references: [userId], onDelete: Cascade)
   problem         Problem                @relation(fields: [problemId], references: [id], onDelete: Restrict)
   problemRevision ProblemRevision        @relation(fields: [problemRevisionId, problemId], references: [id, problemId], onDelete: Restrict)
+  match           Match?                 @relation(fields: [matchId], references: [id], onDelete: Restrict)
   caseResults     SubmissionCaseResult[]
   executionJob    ExecutionJob?
 
   @@index([userId, status, kind])
   @@index([userId, problemId, createdAt])
   @@index([kind, createdAt])
+  @@index([matchId, status, createdAt])
   @@map("submission")
 }
 
@@ -510,4 +516,85 @@ model IntegrityEvent {
   @@index([userId, problemId, createdAt])
   @@index([matchId, createdAt])
   @@map("integrity_event")
+}
+
+enum MatchStatus {
+  countdown
+  active
+  finalizing
+  completed
+  cancelled
+  failed
+}
+
+enum MatchParticipantStatus {
+  active
+  forfeited
+}
+
+model Match {
+  id                      String      @id @default(uuid())
+  roomId                  String
+  room                    Room        @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  mode                    GameMode
+  status                  MatchStatus @default(countdown)
+  version                 Int         @default(1)
+  rulesSnapshot           Json
+  startedAt               DateTime
+  countdownEndsAt         DateTime
+  endsAt                  DateTime
+  finalizationGraceEndsAt DateTime
+  finalizingAt            DateTime?
+  endedAt                 DateTime?
+  endReason               String?
+  finalStandings          Json?
+  createdAt               DateTime    @default(now())
+  updatedAt               DateTime    @updatedAt
+
+  participants MatchParticipant[]
+  problems     MatchProblem[]
+  submissions  Submission[]
+
+  @@index([roomId, createdAt])
+  @@index([status, endsAt])
+  @@map("match")
+}
+
+model MatchParticipant {
+  id          String                 @id @default(uuid())
+  matchId     String
+  match       Match                  @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  userId      String
+  player      PlayerProfile          @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  isHost      Boolean                @default(false)
+  joinedOrder Int
+  status      MatchParticipantStatus @default(active)
+  joinedAt    DateTime               @default(now())
+  leftAt      DateTime?
+
+  @@unique([matchId, userId])
+  @@unique([matchId, joinedOrder])
+  @@index([userId, matchId])
+  @@index([matchId, status])
+  @@map("match_participant")
+}
+
+model MatchProblem {
+  id                String            @id @default(uuid())
+  matchId           String
+  match             Match             @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  slotIndex         Int
+  label             String
+  difficulty        ProblemDifficulty
+  problemId         String
+  problem           Problem           @relation(fields: [problemId], references: [id], onDelete: Restrict)
+  problemRevisionId String
+  problemRevision   ProblemRevision   @relation(fields: [problemRevisionId, problemId], references: [id, problemId], onDelete: Restrict)
+  createdAt         DateTime          @default(now())
+
+  @@unique([matchId, slotIndex])
+  @@unique([matchId, label])
+  @@unique([matchId, problemId])
+  @@index([matchId, slotIndex])
+  @@map("match_problem")
 }
