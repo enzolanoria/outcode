@@ -148,6 +148,7 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const parsed = listSubmissionsQuerySchema.safeParse({
     problemSlug: url.searchParams.get("problemSlug") ?? undefined,
+    matchId: url.searchParams.get("matchId") ?? undefined,
     limit: url.searchParams.get("limit") ?? undefined,
   });
   if (!parsed.success) {

@@ -104,6 +104,7 @@ export const submissionIdParamSchema = z.string().uuid("Invalid submission ident
 
 export const listSubmissionsQuerySchema = z.strictObject({
   problemSlug: z.string().trim().min(1).max(80).regex(slugRegex).optional(),
+  matchId: z.string().uuid("Invalid match identifier.").optional(),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 

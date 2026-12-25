@@ -14,7 +14,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { ProfileAvatar } from "@/components/account/profile-avatar";
-import { Button, Eyebrow } from "@/components/ui/primitives";
+import { Button, ButtonLink, Eyebrow } from "@/components/ui/primitives";
 import { languages, skills } from "@/config/profile";
 import type { RoomSnapshot } from "@/config/rooms";
 import {
@@ -237,6 +237,13 @@ export function RoomStagedView({
           </p>
 
           <div className="room-action-row room-sidebar-actions">
+            {snapshot.activeMatchId && (
+              <ButtonLink href={`/matches/${snapshot.activeMatchId}`}>
+                {snapshot.activeMatchStatus === "completed"
+                  ? "View match results"
+                  : "Enter match arena"}
+              </ButtonLink>
+            )}
             {snapshot.viewer.isHost && (
               <>
                 <Button onClick={onReturnToLobby} loading={returning} disabled={busy}>

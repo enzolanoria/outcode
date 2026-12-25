@@ -1,6 +1,7 @@
 import {
   clockSyncResponseSchema,
   computeClockOffsetMs,
+  matchChangedEventSchema,
   roomBridgeStatusEventSchema,
   roomChangedEventSchema,
   roomClosedEventSchema,
@@ -428,6 +429,13 @@ export function createRoomRealtimeController(options: RoomRealtimeControllerOpti
       if (!parsed.success || parsed.data.roomCode !== options.code) return;
       // Monotonic version guard: ignore duplicate or out-of-order notifications.
       if (parsed.data.version <= options.getLatestVersion()) return;
+      poller.triggerNow();
+    });
+
+    sock.on("match:changed", (rawEvent) => {
+      if (stopped || activeSocket !== sock || !subscribed) return;
+      const parsed = matchChangedEventSchema.safeParse(rawEvent);
+      if (!parsed.success || parsed.data.roomCode !== options.code) return;
       poller.triggerNow();
     });
 

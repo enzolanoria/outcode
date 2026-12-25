@@ -48,6 +48,7 @@ export type UseCodeDraftsOptions = {
   supportedLanguages: readonly ExecutionLanguage[];
   starterCode: StarterCodeMap;
   initialDrafts: readonly CodeDraftSnapshot[];
+  onServerDraftChange?: (language: ExecutionLanguage, draft: CodeDraftSnapshot | null) => void;
 };
 
 export type UseCodeDraftsResult = {
@@ -83,8 +84,13 @@ export function useCodeDrafts({
   supportedLanguages,
   starterCode,
   initialDrafts,
+  onServerDraftChange,
 }: UseCodeDraftsOptions): UseCodeDraftsResult {
   const scopeKey = buildDraftScopeKey(matchId);
+  const onServerDraftChangeRef = useRef(onServerDraftChange);
+  useEffect(() => {
+    onServerDraftChangeRef.current = onServerDraftChange;
+  }, [onServerDraftChange]);
 
   const initialServerDraftsByLang = useRef<Partial<Record<ExecutionLanguage, CodeDraftSnapshot>>>(
     Object.fromEntries(initialDrafts.map((d) => [d.language, d])),
@@ -370,6 +376,7 @@ export function useCodeDrafts({
           };
           setServerRevisions((prev) => ({ ...prev, [lang]: savedDraft.revision }));
           setLastSavedAt((prev) => ({ ...prev, [lang]: savedDraft.updatedAt }));
+          onServerDraftChangeRef.current?.(lang, savedDraft);
           if (conflictsRef.current[lang]) {
             conflictsRef.current = { ...conflictsRef.current, [lang]: null };
             setConflicts((prev) => ({ ...prev, [lang]: null }));
@@ -867,6 +874,7 @@ export function useCodeDrafts({
         setSaveErrors((prev) => ({ ...prev, [lang]: null }));
         setConflicts((prev) => ({ ...prev, [lang]: null }));
         setPendingFlag(lang, false);
+        onServerDraftChangeRef.current?.(lang, null);
         return { ok: true };
       } finally {
         resettingRef.current[lang] = false;

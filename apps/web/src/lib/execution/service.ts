@@ -519,13 +519,14 @@ export async function getAuthorizedSubmissionById(
 export async function listAuthorizedSubmissions(
   prisma: PrismaClient,
   userId: string,
-  options: { problemSlug?: string; limit?: number } = {},
+  options: { problemSlug?: string; matchId?: string | null; limit?: number } = {},
 ): Promise<SubmissionListItem[]> {
   const take = Math.min(50, Math.max(1, options.limit ?? 20));
   const rows = await prisma.submission.findMany({
     where: {
       userId,
       ...(options.problemSlug ? { problem: { slug: options.problemSlug } } : {}),
+      ...(options.matchId !== undefined ? { matchId: options.matchId } : {}),
     },
     orderBy: { createdAt: "desc" },
     take,

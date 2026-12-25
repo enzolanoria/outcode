@@ -230,6 +230,23 @@ async function buildSnapshot(
     members,
   );
 
+  let activeMatchId: string | null = null;
+  let activeMatchStatus: RoomSnapshot["activeMatchStatus"] = null;
+  if (room.status === "in_progress") {
+    const latestMatch = await db.match.findFirst({
+      where: {
+        roomId: room.id,
+        ...(room.startedAt ? { startedAt: { gte: room.startedAt } } : {}),
+      },
+      orderBy: [{ createdAt: "desc" }],
+      select: { id: true, status: true },
+    });
+    if (latestMatch) {
+      activeMatchId = latestMatch.id;
+      activeMatchStatus = latestMatch.status;
+    }
+  }
+
   return {
     id: room.id,
     code: room.code,
@@ -244,6 +261,8 @@ async function buildSnapshot(
     startedAt: room.startedAt ? room.startedAt.toISOString() : null,
     closedAt: room.closedAt ? room.closedAt.toISOString() : null,
     expiresAt: room.expiresAt.toISOString(),
+    activeMatchId,
+    activeMatchStatus,
     members,
     viewer: {
       userId: viewerUserId,

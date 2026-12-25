@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { AlertCircle, ArrowLeft, Clock, Lock } from "lucide-react";
 import { RoomInvitePreviewCard } from "@/components/rooms/room-invite-preview";
 import { RoomLobby } from "@/components/rooms/room-lobby";
@@ -6,6 +7,7 @@ import { formatRetryMessage, getRoomModeMeta } from "@/components/rooms/room-hel
 import { ButtonLink, Container, Eyebrow } from "@/components/ui/primitives";
 import { isValidRoomCode, normalizeRoomCode } from "@/config/rooms";
 import { getPrisma } from "@/lib/db";
+import { resolveCompetitiveExecutionAvailability } from "@/lib/execution/engine";
 import { roomRateLimiter } from "@/lib/rooms/rate-limit";
 import { getRoomJoinPreview, getRoomSnapshot } from "@/lib/rooms/service";
 import { requireProfile } from "@/lib/session";
@@ -90,10 +92,29 @@ export default async function RoomPage({ params }: { params: Promise<{ code: str
   const snapshotResult = await getRoomSnapshot(prisma, profile.userId, code);
 
   if (snapshotResult.status === "ok") {
+    const snap = snapshotResult.snapshot;
+    if (
+      snap.status === "in_progress" &&
+      snap.activeMatchId &&
+      (snap.activeMatchStatus === "countdown" ||
+        snap.activeMatchStatus === "active" ||
+        snap.activeMatchStatus === "finalizing")
+    ) {
+      redirect(`/matches/${snap.activeMatchId}`);
+    }
+
+    const competitiveExec = resolveCompetitiveExecutionAvailability();
+
     return (
       <main id="main" className="dashboard-page rooms-page">
         <Container>
-          <RoomLobby initialSnapshot={snapshotResult.snapshot} />
+          <RoomLobby
+            initialSnapshot={snap}
+            competitiveExecution={{
+              enabled: competitiveExec.enabled,
+              message: competitiveExec.enabled ? null : competitiveExec.message,
+            }}
+          />
         </Container>
       </main>
     );

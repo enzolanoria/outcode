@@ -29,6 +29,35 @@ function InlineTokens({ tokens }: { tokens: MarkdownInlineToken[] }) {
   );
 }
 
+export function MarkdownBlocks({ markdown }: { markdown: string }) {
+  const blocks = useMemo(() => parseProblemMarkdown(markdown), [markdown]);
+  return (
+    <div className="practice-markdown">
+      {blocks.map((block, index) => {
+        if (block.type === "heading") {
+          return <h2 key={index}>{block.text}</h2>;
+        }
+        if (block.type === "list") {
+          return (
+            <ul key={index}>
+              {block.items.map((item, itemIdx) => (
+                <li key={itemIdx}>
+                  <InlineTokens tokens={item} />
+                </li>
+              ))}
+            </ul>
+          );
+        }
+        return (
+          <p key={index}>
+            <InlineTokens tokens={block.tokens} />
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
 export function ProblemStatement({
   problem,
   language,
