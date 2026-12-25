@@ -768,7 +768,7 @@ export function MatchProblemEditor({
             )}
             <button
               type="button"
-              className="arena-icon-btn"
+              className="arena-icon-btn arena-desktop-only"
               onClick={onToggleOutput}
               aria-label={outputCollapsed ? "Expand output panel" : "Collapse output panel"}
               title={outputCollapsed ? "Expand output panel" : "Collapse output panel"}
@@ -782,278 +782,272 @@ export function MatchProblemEditor({
           </div>
         </div>
 
-        {!outputCollapsed && (
-          <div className="arena-output-body">
-            {outputTab === "cases" && (
-              <div className="arena-cases-view">
-                <div className="arena-case-pills">
-                  {problem.publicTestCases.map((tc, idx) => (
-                    <button
-                      key={tc.orderIndex}
-                      type="button"
-                      className="arena-case-pill"
-                      data-active={!useCustomInput && selectedCaseIndex === idx ? "true" : "false"}
-                      onClick={() => {
-                        setUseCustomInput(false);
-                        setSelectedCaseIndex(idx);
-                      }}
-                    >
-                      Case {idx + 1}
-                    </button>
-                  ))}
+        <div className="arena-output-body">
+          {outputTab === "cases" && (
+            <div className="arena-cases-view">
+              <div className="arena-case-pills">
+                {problem.publicTestCases.map((tc, idx) => (
                   <button
+                    key={tc.orderIndex}
                     type="button"
                     className="arena-case-pill"
-                    data-active={useCustomInput ? "true" : "false"}
-                    onClick={() => setUseCustomInput(true)}
+                    data-active={!useCustomInput && selectedCaseIndex === idx ? "true" : "false"}
+                    onClick={() => {
+                      setUseCustomInput(false);
+                      setSelectedCaseIndex(idx);
+                    }}
                   >
-                    Custom Input
+                    Case {idx + 1}
                   </button>
-                </div>
+                ))}
+                <button
+                  type="button"
+                  className="arena-case-pill"
+                  data-active={useCustomInput ? "true" : "false"}
+                  onClick={() => setUseCustomInput(true)}
+                >
+                  Custom Input
+                </button>
+              </div>
 
-                {useCustomInput ? (
-                  <div className="arena-custom-input">
-                    <div className="arena-custom-input-head">
-                      <label htmlFor={`arena-stdin-${problem.slotIndex}`}>
-                        Custom stdin (used by Run Code only · zero penalty)
-                      </label>
-                      <span className="arena-byte-count">
-                        {customInputBytes} / {EXECUTION_LIMITS.MAX_CUSTOM_INPUT_BYTES} B
+              {useCustomInput ? (
+                <div className="arena-custom-input">
+                  <div className="arena-custom-input-head">
+                    <label htmlFor={`arena-stdin-${problem.slotIndex}`}>
+                      Custom stdin (used by Run Code only · zero penalty)
+                    </label>
+                    <span className="arena-byte-count">
+                      {customInputBytes} / {EXECUTION_LIMITS.MAX_CUSTOM_INPUT_BYTES} B
+                    </span>
+                  </div>
+                  <textarea
+                    id={`arena-stdin-${problem.slotIndex}`}
+                    className="arena-stdin-area"
+                    rows={4}
+                    value={customInput}
+                    onChange={(e) => setCustomInput(e.target.value)}
+                    placeholder="Enter custom standard input…"
+                    disabled={!canSubmit}
+                  />
+                </div>
+              ) : problem.publicTestCases[selectedCaseIndex] ? (
+                <div className="arena-sample-grid">
+                  <div>
+                    <span className="arena-sample-label">Input</span>
+                    <pre className="arena-sample-pre">
+                      {problem.publicTestCases[selectedCaseIndex].input || "(empty)"}
+                    </pre>
+                  </div>
+                  <div>
+                    <span className="arena-sample-label">Expected output</span>
+                    <pre className="arena-sample-pre">
+                      {problem.publicTestCases[selectedCaseIndex].expectedOutput}
+                    </pre>
+                  </div>
+                </div>
+              ) : (
+                <p className="arena-empty-note">No public sample test cases for this problem.</p>
+              )}
+            </div>
+          )}
+
+          {outputTab === "results" && (
+            <div className="arena-results-output">
+              {actionError && (
+                <div className="arena-inline-banner" data-tone="danger" role="alert">
+                  <AlertTriangle size={14} aria-hidden="true" />
+                  <span>{actionError}</span>
+                </div>
+              )}
+
+              {!activeSubmission ? (
+                <p className="arena-empty-note">
+                  Use <strong>Run Code</strong> to test against public examples or custom input with
+                  zero penalty, or <strong>Submit</strong> for official graded scoring.
+                </p>
+              ) : (
+                <div className="arena-submission-detail">
+                  <div className="arena-submission-head">
+                    <div className="arena-submission-badges">
+                      <SubmissionVerdictBadge
+                        status={activeSubmission.status}
+                        verdict={activeSubmission.verdict}
+                      />
+                      <span className="arena-kind-tag">
+                        {activeSubmission.kind === "submit" ? "Graded Submit" : "Run Code"}
+                      </span>
+                      <span className="arena-lang-tag">
+                        {LANGUAGE_EXECUTION_SPECS[activeSubmission.language].label}
                       </span>
                     </div>
-                    <textarea
-                      id={`arena-stdin-${problem.slotIndex}`}
-                      className="arena-stdin-area"
-                      rows={4}
-                      value={customInput}
-                      onChange={(e) => setCustomInput(e.target.value)}
-                      placeholder="Enter custom standard input…"
-                      disabled={!canSubmit}
-                    />
-                  </div>
-                ) : problem.publicTestCases[selectedCaseIndex] ? (
-                  <div className="arena-sample-grid">
-                    <div>
-                      <span className="arena-sample-label">Input</span>
-                      <pre className="arena-sample-pre">
-                        {problem.publicTestCases[selectedCaseIndex].input || "(empty)"}
-                      </pre>
-                    </div>
-                    <div>
-                      <span className="arena-sample-label">Expected output</span>
-                      <pre className="arena-sample-pre">
-                        {problem.publicTestCases[selectedCaseIndex].expectedOutput}
-                      </pre>
+
+                    <div className="arena-submission-metrics">
+                      {activeSubmission.runtimeMs !== null && (
+                        <span>
+                          <Clock size={12} aria-hidden="true" /> {activeSubmission.runtimeMs} ms
+                        </span>
+                      )}
+                      {activeSubmission.memoryKb !== null && (
+                        <span>
+                          <Cpu size={12} aria-hidden="true" />{" "}
+                          {formatMemory(activeSubmission.memoryKb)}
+                        </span>
+                      )}
                     </div>
                   </div>
-                ) : (
-                  <p className="arena-empty-note">No public sample test cases for this problem.</p>
-                )}
-              </div>
-            )}
 
-            {outputTab === "results" && (
-              <div className="arena-results-output">
-                {actionError && (
-                  <div className="arena-inline-banner" data-tone="danger" role="alert">
-                    <AlertTriangle size={14} aria-hidden="true" />
-                    <span>{actionError}</span>
+                  {activeSubmission.verdict === "internal_error" && (
+                    <p className="arena-penalty-note">
+                      Infrastructure failure — this attempt does not add any competitive penalty
+                      time.
+                    </p>
+                  )}
+
+                  {activeSubmission.kind === "submit" && activeSubmission.hiddenSummary && (
+                    <div className="arena-hidden-summary">
+                      <Lock size={13} aria-hidden="true" />
+                      <span>
+                        Hidden tests: <strong>{activeSubmission.hiddenSummary.passed}</strong> /{" "}
+                        <strong>{activeSubmission.hiddenSummary.total}</strong> passed (confidential
+                        inputs and outputs are never disclosed).
+                      </span>
+                    </div>
+                  )}
+
+                  {diagnostics.length > 0 && (
+                    <div className="arena-diagnostics-list">
+                      <span className="arena-sample-label">Diagnostics (click to jump)</span>
+                      <ul>
+                        {diagnostics.map((diag, idx) => (
+                          <li key={`${diag.line}-${diag.column}-${idx}`}>
+                            <button
+                              type="button"
+                              className="arena-diag-btn"
+                              onClick={() => handleJumpToDiagnostic(diag)}
+                            >
+                              <span className="arena-diag-loc">
+                                Ln {diag.line}, Col {diag.column}
+                              </span>
+                              <span>{diag.message}</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {activeSubmission.compileOutput && (
+                    <div className="arena-output-block">
+                      <span className="arena-sample-label">Compiler output</span>
+                      <pre className="arena-sample-pre">{activeSubmission.compileOutput}</pre>
+                    </div>
+                  )}
+
+                  {activeSubmission.publicCaseResults.length > 0 && (
+                    <div className="arena-public-cases">
+                      {activeSubmission.publicCaseResults.map((caseRes) => {
+                        const isCustomRun =
+                          activeSubmission.kind === "run" && activeSubmission.customInput !== null;
+                        return (
+                          <div key={caseRes.orderIndex} className="arena-case-result-card">
+                            <div className="arena-case-result-head">
+                              <strong>
+                                {isCustomRun
+                                  ? "Custom input"
+                                  : `Public case ${caseRes.orderIndex + 1}`}
+                              </strong>
+                              <SubmissionVerdictBadge status="completed" verdict={caseRes.status} />
+                            </div>
+                            {!isCustomRun && caseRes.expectedOutput !== null ? (
+                              <OutputDiffView
+                                expectedOutput={caseRes.expectedOutput}
+                                actualOutput={caseRes.stdout ?? ""}
+                              />
+                            ) : (
+                              <pre className="arena-sample-pre">
+                                {caseRes.stdout ?? "(no stdout)"}
+                              </pre>
+                            )}
+                            {caseRes.stderr && (
+                              <pre className="arena-sample-pre arena-stderr-pre">
+                                {caseRes.stderr}
+                              </pre>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="arena-snapshot-toggle">
+                    <button
+                      type="button"
+                      className="arena-mini-btn"
+                      onClick={() => setSnapshotExpanded((v) => !v)}
+                    >
+                      {snapshotExpanded ? "Hide submitted code" : "View submitted code snapshot"}
+                    </button>
+                    <button
+                      type="button"
+                      className="arena-mini-btn"
+                      onClick={() => void handleCopySubmissionSnapshot(activeSubmission)}
+                    >
+                      {copiedSnapshotId === activeSubmission.id ? (
+                        <>
+                          <Check size={12} aria-hidden="true" /> Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy size={12} aria-hidden="true" /> Copy code
+                        </>
+                      )}
+                    </button>
                   </div>
-                )}
+                  {snapshotExpanded && (
+                    <pre className="arena-sample-pre">{activeSubmission.sourceCode}</pre>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
-                {!activeSubmission ? (
-                  <p className="arena-empty-note">
-                    Use <strong>Run Code</strong> to test against public examples or custom input
-                    with zero penalty, or <strong>Submit</strong> for official graded scoring.
-                  </p>
-                ) : (
-                  <div className="arena-submission-detail">
-                    <div className="arena-submission-head">
-                      <div className="arena-submission-badges">
-                        <SubmissionVerdictBadge
-                          status={activeSubmission.status}
-                          verdict={activeSubmission.verdict}
-                        />
+          {outputTab === "history" && (
+            <div className="arena-history-view">
+              {submissions.length === 0 ? (
+                <p className="arena-empty-note">
+                  No runs or submissions for Problem {problem.label} in this match yet.
+                </p>
+              ) : (
+                <ul className="arena-history-list">
+                  {submissions.map((item) => (
+                    <li key={item.id} className="arena-history-row">
+                      <button
+                        type="button"
+                        className="arena-history-btn"
+                        onClick={() => void handleInspectSubmission(item.id)}
+                        disabled={loadingSubmissionId === item.id}
+                      >
+                        <SubmissionVerdictBadge status={item.status} verdict={item.verdict} />
                         <span className="arena-kind-tag">
-                          {activeSubmission.kind === "submit" ? "Graded Submit" : "Run Code"}
+                          {item.kind === "submit" ? "Submit" : "Run"}
                         </span>
                         <span className="arena-lang-tag">
-                          {LANGUAGE_EXECUTION_SPECS[activeSubmission.language].label}
+                          {LANGUAGE_EXECUTION_SPECS[item.language].label}
                         </span>
-                      </div>
-
-                      <div className="arena-submission-metrics">
-                        {activeSubmission.runtimeMs !== null && (
-                          <span>
-                            <Clock size={12} aria-hidden="true" /> {activeSubmission.runtimeMs} ms
-                          </span>
-                        )}
-                        {activeSubmission.memoryKb !== null && (
-                          <span>
-                            <Cpu size={12} aria-hidden="true" />{" "}
-                            {formatMemory(activeSubmission.memoryKb)}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {activeSubmission.verdict === "internal_error" && (
-                      <p className="arena-penalty-note">
-                        Infrastructure failure — this attempt does not add any competitive penalty
-                        time.
-                      </p>
-                    )}
-
-                    {activeSubmission.kind === "submit" && activeSubmission.hiddenSummary && (
-                      <div className="arena-hidden-summary">
-                        <Lock size={13} aria-hidden="true" />
-                        <span>
-                          Hidden tests: <strong>{activeSubmission.hiddenSummary.passed}</strong> /{" "}
-                          <strong>{activeSubmission.hiddenSummary.total}</strong> passed
-                          (confidential inputs and outputs are never disclosed).
+                        <span className="arena-history-time">
+                          {formatTimestamp(item.createdAt)}
                         </span>
-                      </div>
-                    )}
-
-                    {diagnostics.length > 0 && (
-                      <div className="arena-diagnostics-list">
-                        <span className="arena-sample-label">Diagnostics (click to jump)</span>
-                        <ul>
-                          {diagnostics.map((diag, idx) => (
-                            <li key={`${diag.line}-${diag.column}-${idx}`}>
-                              <button
-                                type="button"
-                                className="arena-diag-btn"
-                                onClick={() => handleJumpToDiagnostic(diag)}
-                              >
-                                <span className="arena-diag-loc">
-                                  Ln {diag.line}, Col {diag.column}
-                                </span>
-                                <span>{diag.message}</span>
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-
-                    {activeSubmission.compileOutput && (
-                      <div className="arena-output-block">
-                        <span className="arena-sample-label">Compiler output</span>
-                        <pre className="arena-sample-pre">{activeSubmission.compileOutput}</pre>
-                      </div>
-                    )}
-
-                    {activeSubmission.publicCaseResults.length > 0 && (
-                      <div className="arena-public-cases">
-                        {activeSubmission.publicCaseResults.map((caseRes) => {
-                          const isCustomRun =
-                            activeSubmission.kind === "run" &&
-                            activeSubmission.customInput !== null;
-                          return (
-                            <div key={caseRes.orderIndex} className="arena-case-result-card">
-                              <div className="arena-case-result-head">
-                                <strong>
-                                  {isCustomRun
-                                    ? "Custom input"
-                                    : `Public case ${caseRes.orderIndex + 1}`}
-                                </strong>
-                                <SubmissionVerdictBadge
-                                  status="completed"
-                                  verdict={caseRes.status}
-                                />
-                              </div>
-                              {!isCustomRun && caseRes.expectedOutput !== null ? (
-                                <OutputDiffView
-                                  expectedOutput={caseRes.expectedOutput}
-                                  actualOutput={caseRes.stdout ?? ""}
-                                />
-                              ) : (
-                                <pre className="arena-sample-pre">
-                                  {caseRes.stdout ?? "(no stdout)"}
-                                </pre>
-                              )}
-                              {caseRes.stderr && (
-                                <pre className="arena-sample-pre arena-stderr-pre">
-                                  {caseRes.stderr}
-                                </pre>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    <div className="arena-snapshot-toggle">
-                      <button
-                        type="button"
-                        className="arena-mini-btn"
-                        onClick={() => setSnapshotExpanded((v) => !v)}
-                      >
-                        {snapshotExpanded ? "Hide submitted code" : "View submitted code snapshot"}
-                      </button>
-                      <button
-                        type="button"
-                        className="arena-mini-btn"
-                        onClick={() => void handleCopySubmissionSnapshot(activeSubmission)}
-                      >
-                        {copiedSnapshotId === activeSubmission.id ? (
-                          <>
-                            <Check size={12} aria-hidden="true" /> Copied
-                          </>
-                        ) : (
-                          <>
-                            <Copy size={12} aria-hidden="true" /> Copy code
-                          </>
+                        {loadingSubmissionId === item.id && (
+                          <RefreshCw size={12} className="arena-spin" aria-hidden="true" />
                         )}
                       </button>
-                    </div>
-                    {snapshotExpanded && (
-                      <pre className="arena-sample-pre">{activeSubmission.sourceCode}</pre>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {outputTab === "history" && (
-              <div className="arena-history-view">
-                {submissions.length === 0 ? (
-                  <p className="arena-empty-note">
-                    No runs or submissions for Problem {problem.label} in this match yet.
-                  </p>
-                ) : (
-                  <ul className="arena-history-list">
-                    {submissions.map((item) => (
-                      <li key={item.id} className="arena-history-row">
-                        <button
-                          type="button"
-                          className="arena-history-btn"
-                          onClick={() => void handleInspectSubmission(item.id)}
-                          disabled={loadingSubmissionId === item.id}
-                        >
-                          <SubmissionVerdictBadge status={item.status} verdict={item.verdict} />
-                          <span className="arena-kind-tag">
-                            {item.kind === "submit" ? "Submit" : "Run"}
-                          </span>
-                          <span className="arena-lang-tag">
-                            {LANGUAGE_EXECUTION_SPECS[item.language].label}
-                          </span>
-                          <span className="arena-history-time">
-                            {formatTimestamp(item.createdAt)}
-                          </span>
-                          {loadingSubmissionId === item.id && (
-                            <RefreshCw size={12} className="arena-spin" aria-hidden="true" />
-                          )}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
-          </div>
-        )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
       </section>
 
       {resetDialogOpen && (

@@ -130,11 +130,11 @@ test(
       assert.equal(await prisma.learningTrack.count(), 5);
       assert.equal(await prisma.curriculumModule.count(), expectedModules);
       assert.equal(await prisma.topic.count(), CURRICULUM_TOPICS.length);
-      assert.equal(await prisma.problem.count(), 105);
+      assert.equal(await prisma.problem.count(), 119);
       assert.equal(await prisma.problemTrackPlacement.count(), expectedPlacements);
 
       const practiceLib = await getPracticeLibraryForUser(prisma, "alice");
-      assert.equal(practiceLib.problems.length, 105);
+      assert.equal(practiceLib.problems.length, 119);
       assert.equal(practiceLib.tracks.length, 5);
       const cc100Track = practiceLib.tracks.find((t) => t.slug === "cc100");
       assert.equal(cc100Track?.status, "upcoming");
@@ -149,9 +149,9 @@ test(
       const cc102Track = practiceLib.tracks.find((t) => t.slug === "cc102");
       assert.equal(cc102Track?.totalProblems, 14); // 12 primary + 2 cross-placed
       const cc103Track = practiceLib.tracks.find((t) => t.slug === "cc103");
-      assert.equal(cc103Track?.totalProblems, 16); // 12 new + 4 foundational
+      assert.equal(cc103Track?.totalProblems, 23); // 16 prior + 7 Phase 07D Hard
       const exploreTrack = practiceLib.tracks.find((t) => t.slug === "explore");
-      assert.equal(exploreTrack?.totalProblems, 7); // 4 primary + 3 cross-placed
+      assert.equal(exploreTrack?.totalProblems, 16); // 11 primary + 5 cross-placed
       assert.ok(practiceLib.recommendedSlugs.length >= 1);
 
       // Verify SQL CHECK constraints added in 20261224230000_phase_06c_curriculum_library:

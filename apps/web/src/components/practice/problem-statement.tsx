@@ -21,6 +21,8 @@ function InlineTokens({ tokens }: { tokens: MarkdownInlineToken[] }) {
           <code key={idx} className="practice-inline-code">
             {token.value}
           </code>
+        ) : token.type === "strong" ? (
+          <strong key={idx}>{token.value}</strong>
         ) : (
           <span key={idx}>{token.value}</span>
         ),

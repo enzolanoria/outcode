@@ -202,16 +202,33 @@ test(
           assert.equal(nonHostRes.status, "forbidden");
 
           // Insufficient eligible problems fails cleanly without mutating room status
-          const insufRes = await startCompetitiveMatch(
-            prisma,
-            alice.id,
-            { roomCode: room.code },
-            {
-              now: () => t0,
-              env: VALID_COMPETITIVE_ENV,
-              rulesOverrides: { problemSlots: ["hard", "hard"] },
-            },
-          );
+          const publishedHardIds = (
+            await prisma.problem.findMany({
+              where: { difficulty: "hard", isPublished: true },
+              select: { id: true },
+            })
+          ).map((row) => row.id);
+          await prisma.problem.updateMany({
+            where: { id: { in: publishedHardIds } },
+            data: { isPublished: false },
+          });
+          let insufRes;
+          try {
+            insufRes = await startCompetitiveMatch(
+              prisma,
+              alice.id,
+              { roomCode: room.code },
+              {
+                now: () => t0,
+                env: VALID_COMPETITIVE_ENV,
+              },
+            );
+          } finally {
+            await prisma.problem.updateMany({
+              where: { id: { in: publishedHardIds } },
+              data: { isPublished: true },
+            });
+          }
           assert.equal(insufRes.status, "insufficient_problems");
           assert.equal(insufRes.missingDifficulty, "hard");
           const roomAfterInsuf = await prisma.room.findUniqueOrThrow({ where: { id: room.id } });

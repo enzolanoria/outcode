@@ -1,6 +1,10 @@
 import { CC101_PROBLEMS, CC101_SOLVERS } from "./problems-data/cc101";
 import { CC102_PROBLEMS, CC102_SOLVERS } from "./problems-data/cc102";
 import { CC103_PROBLEMS, CC103_SOLVERS } from "./problems-data/cc103";
+import {
+  COMPETITIVE_HARD_PROBLEMS,
+  COMPETITIVE_HARD_SOLVERS,
+} from "./problems-data/competitive-hard";
 import { EXPLORE_PROBLEMS, EXPLORE_SOLVERS } from "./problems-data/explore";
 import type { CuratedProblemDefinition, ReferenceSolver } from "./problems-data/types";
 
@@ -529,6 +533,7 @@ export const CURATED_PROBLEMS: readonly CuratedProblemDefinition[] = [
   ...CC102_PROBLEMS,
   ...CC103_PROBLEMS,
   ...EXPLORE_PROBLEMS,
+  ...COMPETITIVE_HARD_PROBLEMS,
 ];
 
 export const CURATED_REFERENCE_SOLVERS: Record<string, ReferenceSolver> = {
@@ -537,4 +542,5 @@ export const CURATED_REFERENCE_SOLVERS: Record<string, ReferenceSolver> = {
   ...CC102_SOLVERS,
   ...CC103_SOLVERS,
   ...EXPLORE_SOLVERS,
+  ...COMPETITIVE_HARD_SOLVERS,
 };

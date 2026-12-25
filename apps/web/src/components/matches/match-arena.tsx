@@ -780,6 +780,7 @@ export function MatchArena({
               onClick={() => setForfeitDialogOpen(true)}
               loading={forfeiting}
               disabled={forfeiting}
+              aria-label="Forfeit match"
             >
               <Flag size={13} aria-hidden="true" />
               <span>Forfeit</span>
@@ -816,7 +817,7 @@ export function MatchArena({
       )}
 
       {/* Mobile / tablet tab navigation (< 1024px) */}
-      <nav className="arena-mobile-tabs" aria-label="Match arena sections">
+      <div className="arena-mobile-tabs" role="tablist" aria-label="Match arena sections">
         {(
           [
             { id: "problem", label: `Problem ${selectedProblem?.label ?? "A"}` },
@@ -828,15 +829,19 @@ export function MatchArena({
           <button
             key={tab.id}
             type="button"
+            role="tab"
+            aria-selected={mobileTab === tab.id}
             className="arena-mobile-tab-btn"
             data-active={mobileTab === tab.id ? "true" : "false"}
             onClick={() => setMobileTab(tab.id)}
           >
-            {tab.id === "standings" && <Trophy size={13} aria-hidden="true" />}
+            {tab.id === "standings" && (
+              <Trophy size={13} className="arena-mobile-tab-icon" aria-hidden="true" />
+            )}
             <span>{tab.label}</span>
           </button>
         ))}
-      </nav>
+      </div>
 
       {/* Main 3-pane desktop arena */}
       <div

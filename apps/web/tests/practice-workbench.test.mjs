@@ -500,10 +500,19 @@ test("practice library filtering, curriculum recommendations, and safe markdown 
   );
 
   const blocks = parseProblemMarkdown(
-    "Given `n` nodes.\n\n### Input\n- Line 1: `n` and `m`.\n- Line 2: <script>alert(1)</script>",
+    "Given `n` **nodes** and `a ** b`.\n\n### Input\n- Line 1: **exact** `n` and `m`.\n- Line 2: <script>alert(1)</script>",
   );
   assert.equal(blocks.length, 3);
   assert.equal(blocks[0].type, "paragraph");
+  assert.deepEqual(blocks[0].tokens, [
+    { type: "text", value: "Given " },
+    { type: "code", value: "n" },
+    { type: "text", value: " " },
+    { type: "strong", value: "nodes" },
+    { type: "text", value: " and " },
+    { type: "code", value: "a ** b" },
+    { type: "text", value: "." },
+  ]);
   assert.equal(blocks[1].type, "heading");
   assert.equal(blocks[1].text, "Input");
   assert.equal(blocks[2].type, "list");

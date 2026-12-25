@@ -513,6 +513,12 @@ export const CURRICULUM_TOPICS: readonly TopicDefinition[] = [
     description: "Bitwise XOR and binary representations.",
     orderIndex: 45,
   },
+  {
+    slug: "backtracking",
+    name: "Backtracking",
+    description: "Constraint-pruned recursive search and combinatorial enumeration.",
+    orderIndex: 46,
+  },
 ];
 
 export const PROBLEM_CURRICULUM_MAPPINGS: readonly ProblemCurriculumMapping[] = [
@@ -805,5 +811,123 @@ export const PROBLEM_CURRICULUM_MAPPINGS: readonly ProblemCurriculumMapping[] = 
     placements: [{ trackSlug: "explore", moduleSlug: "math-bits", orderIndex: 0, isPrimary: true }],
     topicSlugs: ["bit-manipulation", "arrays"],
     prerequisiteSlugs: ["score-above-average"],
+  },
+
+  // Phase 07D Competitive Hard Pool Expansion (14 tri-language Hard problems: 7 CC103 + 7 Explore)
+  {
+    slug: "bipartite-shift-split",
+    placements: [
+      { trackSlug: "cc103", moduleSlug: "graphs-bfs-dfs", orderIndex: 3, isPrimary: true },
+      { trackSlug: "explore", moduleSlug: "applied-competitive", orderIndex: 2, isPrimary: false },
+    ],
+    topicSlugs: ["graphs", "queues-deques"],
+    prerequisiteSlugs: ["campus-network-clusters"],
+  },
+  {
+    slug: "critical-relay-bridges",
+    placements: [
+      { trackSlug: "cc103", moduleSlug: "graphs-bfs-dfs", orderIndex: 4, isPrimary: true },
+    ],
+    topicSlugs: ["graphs", "recursion"],
+    prerequisiteSlugs: ["campus-network-clusters"],
+  },
+  {
+    slug: "weighted-fiber-route",
+    placements: [
+      { trackSlug: "cc103", moduleSlug: "graphs-bfs-dfs", orderIndex: 5, isPrimary: true },
+      { trackSlug: "explore", moduleSlug: "applied-competitive", orderIndex: 3, isPrimary: false },
+    ],
+    topicSlugs: ["graphs", "heaps"],
+    prerequisiteSlugs: ["relay-grid", "task-priority-dispatcher"],
+  },
+  {
+    slug: "zero-one-toll-grid",
+    placements: [
+      { trackSlug: "explore", moduleSlug: "applied-competitive", orderIndex: 4, isPrimary: true },
+    ],
+    topicSlugs: ["graphs", "queues-deques", "2d-arrays"],
+    prerequisiteSlugs: ["relay-grid", "sliding-peak-monitor"],
+  },
+  {
+    slug: "knapsack-budget-load",
+    placements: [{ trackSlug: "explore", moduleSlug: "greedy-dp", orderIndex: 3, isPrimary: true }],
+    topicSlugs: ["dynamic-programming"],
+    prerequisiteSlugs: ["coin-way-counter"],
+  },
+  {
+    slug: "strict-rising-chain",
+    placements: [{ trackSlug: "explore", moduleSlug: "greedy-dp", orderIndex: 4, isPrimary: true }],
+    topicSlugs: ["dynamic-programming", "binary-search"],
+    prerequisiteSlugs: ["coin-way-counter", "first-threshold-index"],
+  },
+  {
+    slug: "deadline-profit-slots",
+    placements: [{ trackSlug: "explore", moduleSlug: "greedy-dp", orderIndex: 5, isPrimary: true }],
+    topicSlugs: ["greedy", "heaps", "sorting"],
+    prerequisiteSlugs: ["room-booking-greedy", "task-priority-dispatcher"],
+  },
+  {
+    slug: "fuel-stop-minimizer",
+    placements: [{ trackSlug: "explore", moduleSlug: "greedy-dp", orderIndex: 6, isPrimary: true }],
+    topicSlugs: ["greedy", "heaps"],
+    prerequisiteSlugs: ["room-booking-greedy", "task-priority-dispatcher"],
+  },
+  {
+    slug: "tree-diameter-span",
+    placements: [
+      { trackSlug: "cc103", moduleSlug: "trees-bst-heaps", orderIndex: 2, isPrimary: true },
+    ],
+    topicSlugs: ["trees-bst", "graphs", "queues-deques"],
+    prerequisiteSlugs: ["bst-level-order-audit", "campus-network-clusters"],
+  },
+  {
+    slug: "running-median-stream",
+    placements: [
+      { trackSlug: "cc103", moduleSlug: "trees-bst-heaps", orderIndex: 3, isPrimary: true },
+    ],
+    topicSlugs: ["heaps", "sorting"],
+    prerequisiteSlugs: ["task-priority-dispatcher"],
+  },
+  {
+    slug: "blocked-queens-placement",
+    placements: [
+      { trackSlug: "explore", moduleSlug: "applied-competitive", orderIndex: 5, isPrimary: true },
+    ],
+    topicSlugs: ["backtracking", "recursion"],
+    prerequisiteSlugs: ["nested-folder-depth"],
+  },
+  {
+    slug: "target-sum-combos",
+    placements: [
+      { trackSlug: "explore", moduleSlug: "applied-competitive", orderIndex: 6, isPrimary: true },
+    ],
+    topicSlugs: ["backtracking", "recursion", "sorting"],
+    prerequisiteSlugs: ["collatz-step-depth", "deploy-windows"],
+  },
+  {
+    slug: "exact-pattern-positions",
+    placements: [
+      {
+        trackSlug: "cc103",
+        moduleSlug: "complexity-search-windows",
+        orderIndex: 3,
+        isPrimary: true,
+      },
+    ],
+    topicSlugs: ["strings", "arrays"],
+    prerequisiteSlugs: ["subarray-window-cap"],
+  },
+  {
+    slug: "min-cover-window",
+    placements: [
+      {
+        trackSlug: "cc103",
+        moduleSlug: "complexity-search-windows",
+        orderIndex: 4,
+        isPrimary: true,
+      },
+    ],
+    topicSlugs: ["strings", "sliding-window", "hashing"],
+    prerequisiteSlugs: ["subarray-window-cap", "pair-signal"],
   },
 ];
