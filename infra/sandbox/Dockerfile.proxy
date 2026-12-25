@@ -1,0 +1,36 @@
+# Hardened non-root loopback authentication proxy for Outcode's sandbox VM.
+# Uses the exact same Ubuntu 24.04 base layer and SHA-256-verified Node.js 24 LTS runtime
+# as Dockerfile.piston (eliminating Ubuntu's EOL apt nodejs 18 package).
+
+ARG UBUNTU_BASE=ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+
+FROM ${UBUNTU_BASE} AS node-fetch
+ARG NODE_VERSION=24.24.0
+ARG NODE_SHA256=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends ca-certificates curl xz-utils && \
+    rm -rf /var/lib/apt/lists/* && \
+    mkdir -p /opt/node && \
+    curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" -o /tmp/node.tar.xz && \
+    echo "${NODE_SHA256}  /tmp/node.tar.xz" | sha256sum -c - && \
+    tar -xJf /tmp/node.tar.xz --strip-components=1 -C /opt/node && \
+    rm -f /tmp/node.tar.xz
+
+FROM ${UBUNTU_BASE} AS runtime
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && \
+    apt-get upgrade -y && \
+    rm -rf /var/lib/apt/lists/* && \
+    useradd -r -M -s /usr/sbin/nologin -u 10050 sandbox-proxy
+
+COPY --from=node-fetch /opt/node/bin/node /usr/local/bin/node
+COPY auth-proxy/server.mjs /app/server.mjs
+RUN chmod 0444 /app/server.mjs
+
+USER 10050:10050
+WORKDIR /app
+EXPOSE 2001/tcp
+CMD ["/usr/local/bin/node", "/app/server.mjs"]

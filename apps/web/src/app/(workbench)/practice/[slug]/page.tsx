@@ -60,7 +60,9 @@ export default async function PracticeProblemPage({
         enabled: true,
         mode: availability.mode,
         isSimulated: availability.isSimulated,
-        message: "Mock execution active for local development.",
+        message: availability.isSimulated
+          ? "Mock execution active for local development."
+          : "Isolated local sandbox active.",
       }
     : {
         enabled: false,

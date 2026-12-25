@@ -39,8 +39,10 @@ const {
   createDisabledExecutionEngine,
   createMockExecutionEngine,
   getExecutionEngine,
+  isLocalPistonExecutionAllowed,
   isMockExecutionAllowed,
   resolveExecutionEngineConfig,
+  resolveSubmissionExecutionAvailability,
 } = await import("../src/lib/execution/engine.ts");
 
 test("curated problem bank has 105 valid problems (73 CC101 across 8 lessons), reference-verified cases, acyclic prerequisites, and strict CC101 progression", () => {
@@ -318,9 +320,85 @@ test("execution engine defaults to disabled, rejects unapproved live modes in 06
   assert.deepEqual(defaultCfg, {
     mode: "disabled",
     publicExecutionEnabled: false,
+    pistonUrl: null,
+    hasPistonAuthToken: false,
     judge0Url: null,
     hasJudge0AuthToken: false,
   });
+
+  // Fail-closed local Piston availability checks (public execution remains strictly blocked).
+  const validToken = "a".repeat(64);
+  assert.equal(
+    isLocalPistonExecutionAllowed({
+      EXECUTION_ENGINE: "piston",
+      EXECUTION_PUBLIC_ENABLED: "true",
+      BETTER_AUTH_URL: "http://127.0.0.1:3000",
+      PISTON_URL: "http://127.0.0.1:2359",
+      PISTON_AUTH_TOKEN: validToken,
+    }),
+    false,
+  );
+  assert.equal(
+    resolveSubmissionExecutionAvailability({
+      EXECUTION_ENGINE: "piston",
+      EXECUTION_PUBLIC_ENABLED: "true",
+      BETTER_AUTH_URL: "http://127.0.0.1:3000",
+      PISTON_URL: "http://127.0.0.1:2359",
+      PISTON_AUTH_TOKEN: validToken,
+    }).enabled,
+    false,
+  );
+  assert.equal(
+    isLocalPistonExecutionAllowed({
+      EXECUTION_ENGINE: "piston",
+      EXECUTION_PUBLIC_ENABLED: "false",
+      BETTER_AUTH_URL: "http://127.0.0.1:3000",
+      PISTON_URL: "https://sandbox.example.com",
+      PISTON_AUTH_TOKEN: validToken,
+    }),
+    false,
+  );
+  assert.equal(
+    isLocalPistonExecutionAllowed({
+      EXECUTION_ENGINE: "piston",
+      EXECUTION_PUBLIC_ENABLED: "false",
+      BETTER_AUTH_URL: "http://127.0.0.1:3000",
+      PISTON_URL: "http://127.0.0.1:2359",
+      PISTON_AUTH_TOKEN: "short-token",
+    }),
+    false,
+  );
+  assert.equal(
+    isLocalPistonExecutionAllowed({
+      EXECUTION_ENGINE: "piston",
+      EXECUTION_PUBLIC_ENABLED: "false",
+      BETTER_AUTH_URL: "https://outcode.example.com",
+      PISTON_URL: "http://127.0.0.1:2359",
+      PISTON_AUTH_TOKEN: validToken,
+    }),
+    false,
+  );
+  assert.equal(
+    isLocalPistonExecutionAllowed({
+      EXECUTION_ENGINE: "piston",
+      EXECUTION_PUBLIC_ENABLED: "false",
+      BETTER_AUTH_URL: "http://127.0.0.1:3000",
+      REALTIME_ALLOWED_ORIGINS: "https://outcode.example.com",
+      PISTON_URL: "http://127.0.0.1:2359",
+      PISTON_AUTH_TOKEN: validToken,
+    }),
+    false,
+  );
+  assert.deepEqual(
+    resolveSubmissionExecutionAvailability({
+      EXECUTION_ENGINE: "piston",
+      EXECUTION_PUBLIC_ENABLED: "false",
+      BETTER_AUTH_URL: "http://127.0.0.1:3000",
+      PISTON_URL: "http://127.0.0.1:2359",
+      PISTON_AUTH_TOKEN: validToken,
+    }),
+    { enabled: true, mode: "piston", isSimulated: false },
+  );
 
   const disabled = getExecutionEngine({});
   assert.equal(disabled.kind, "disabled");

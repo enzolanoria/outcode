@@ -1,0 +1,35 @@
+#cloud-config
+# Reproducible Ubuntu 24.04 LTS cloud-init blueprint for `outcode-sandbox`.
+#
+# Intended launch command (ONLY after explicit owner approval in Phase 06E.2):
+#   multipass launch 24.04 --name outcode-sandbox --cpus 2 --memory 2G --disk 12G \
+#     --cloud-init infra/sandbox/cloud-init.yaml
+#
+# Zero host folder mounts are configured. Zero Outcode database, auth, or realtime
+# secrets are ever placed inside this VM.
+# Note: Ubuntu's EOL apt `nodejs` package is intentionally NOT installed — the auth
+# proxy runs in a hardened non-root container using verified Node.js 24 LTS inside
+# compose.sandbox.yaml, and `piston` is isolated on an `internal: true` Docker network
+# (zero outbound internet routing even while the VM pulls OS security updates).
+
+package_update: true
+package_upgrade: true
+
+packages:
+  - ca-certificates
+  - curl
+  - docker.io
+  - docker-compose-v2
+  - ufw
+  - unattended-upgrades
+
+runcmd:
+  - mkdir -p /opt/outcode-sandbox
+  - chown ubuntu:ubuntu /opt/outcode-sandbox
+  - chmod 0750 /opt/outcode-sandbox
+  - usermod -aG docker ubuntu
+  - systemctl enable --now docker
+  - ufw default deny incoming
+  - ufw default allow outgoing
+  - ufw allow OpenSSH
+  - ufw --force enable

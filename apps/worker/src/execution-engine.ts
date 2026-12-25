@@ -59,6 +59,7 @@ export type WorkerCaseExecutionResult =
 export interface WorkerExecutionEngine {
   readonly kind: WorkerEngineMode;
   readonly isSimulated: boolean;
+  healthCheck?(): Promise<{ ok: boolean; reason?: string }>;
   executeCase(request: WorkerCaseExecutionRequest): Promise<WorkerCaseExecutionResult>;
 }
 

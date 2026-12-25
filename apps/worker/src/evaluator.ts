@@ -98,7 +98,10 @@ export function classifyRawCaseResult(
   if (raw.status === "memory_limit_exceeded") return "memory_limit_exceeded";
   if (
     raw.status === "runtime_error" &&
-    (raw.oomKilled === true || (raw.memoryKb !== null && raw.memoryKb >= limits.memoryLimitKb))
+    (raw.oomKilled === true ||
+      (raw.oomKilled === undefined &&
+        raw.memoryKb !== null &&
+        raw.memoryKb >= limits.memoryLimitKb))
   ) {
     return "memory_limit_exceeded";
   }

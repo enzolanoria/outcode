@@ -3,8 +3,9 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import dotenv from "dotenv";
+import { DEFAULT_PISTON_RUNTIME_VERSIONS } from "./engines/piston.ts";
 
-export type WorkerEngineMode = "disabled" | "mock" | "judge0";
+export type WorkerEngineMode = "disabled" | "mock" | "piston" | "judge0";
 
 export type RetentionPolicyConfig = {
   practiceRunHours: number;
@@ -14,12 +15,24 @@ export type RetentionPolicyConfig = {
   batchLimit: number;
 };
 
+export type PistonWorkerConfig = {
+  url: string;
+  authToken: string;
+  runtimeVersions: {
+    cpp: string;
+    python: string;
+    javascript: string;
+  };
+};
+
 export type WorkerConfig = {
   databaseUrl: string;
   workerId: string;
   engineMode: WorkerEngineMode;
   publicExecutionEnabled: boolean;
   mockAllowed: boolean;
+  pistonAllowed: boolean;
+  piston: PistonWorkerConfig | null;
   maxConcurrency: number;
   leaseDurationMs: number;
   heartbeatIntervalMs: number;
@@ -31,9 +44,9 @@ export type WorkerConfig = {
 };
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
-const VALID_ENGINE_MODES = new Set<WorkerEngineMode>(["disabled", "mock", "judge0"]);
+const VALID_ENGINE_MODES = new Set<WorkerEngineMode>(["disabled", "mock", "piston", "judge0"]);
 
-function isLoopbackAuthUrl(rawUrl: string | undefined): boolean {
+function isLoopbackHttpUrl(rawUrl: string | undefined): boolean {
   if (!rawUrl) return false;
   try {
     const parsed = new URL(rawUrl);
@@ -43,6 +56,18 @@ function isLoopbackAuthUrl(rawUrl: string | undefined): boolean {
     );
   } catch {
     return false;
+  }
+}
+
+function parseHttpOrigin(rawUrl: string | undefined): string | null {
+  const trimmed = rawUrl?.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (!["http:", "https:"].includes(parsed.protocol)) return null;
+    return parsed.origin;
+  } catch {
+    return null;
   }
 }
 
@@ -58,7 +83,33 @@ export function isWorkerMockAllowed(
   const localTestOptIn =
     (env.OUTCODE_ALLOW_MOCK_EXECUTION_IN_LOCAL_TEST ?? "false").trim().toLowerCase() === "true";
   const hasExternalOrigins = Boolean(env.REALTIME_ALLOWED_ORIGINS?.trim());
-  return localTestOptIn && !hasExternalOrigins && isLoopbackAuthUrl(env.BETTER_AUTH_URL);
+  return localTestOptIn && !hasExternalOrigins && isLoopbackHttpUrl(env.BETTER_AUTH_URL);
+}
+
+/**
+ * Local Piston execution fails closed unless:
+ * - EXECUTION_PUBLIC_ENABLED is strictly false (public execution remains blocked pending 06E.4+).
+ * - PISTON_URL is a valid loopback endpoint (SSH tunnel to the isolated local VM) and
+ *   PISTON_AUTH_TOKEN is at least 32 characters.
+ * - BETTER_AUTH_URL is loopback (or unset in pure worker unit tests) and REALTIME_ALLOWED_ORIGINS
+ *   is unset so a public deployment can never accidentally target a local VM.
+ */
+export function isWorkerLocalPistonAllowed(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  const publicEnabled = (env.EXECUTION_PUBLIC_ENABLED ?? "false").trim().toLowerCase() === "true";
+  if (publicEnabled) return false;
+
+  const pistonOrigin = parseHttpOrigin(env.PISTON_URL);
+  if (!pistonOrigin || !isLoopbackHttpUrl(pistonOrigin)) return false;
+
+  const token = (env.PISTON_AUTH_TOKEN ?? "").trim();
+  if (token.length < 32) return false;
+
+  if (env.REALTIME_ALLOWED_ORIGINS?.trim()) return false;
+  if (env.BETTER_AUTH_URL?.trim() && !isLoopbackHttpUrl(env.BETTER_AUTH_URL)) return false;
+
+  return true;
 }
 
 function parseIntBounded(
@@ -104,6 +155,26 @@ export function resolveWorkerConfig(
   const publicExecutionEnabled =
     (env.EXECUTION_PUBLIC_ENABLED ?? "false").trim().toLowerCase() === "true";
   const mockAllowed = isWorkerMockAllowed(env);
+  const pistonAllowed = isWorkerLocalPistonAllowed(env);
+
+  const pistonOrigin = parseHttpOrigin(env.PISTON_URL);
+  const pistonToken = (env.PISTON_AUTH_TOKEN ?? "").trim();
+  const piston: PistonWorkerConfig | null =
+    pistonOrigin && pistonToken.length >= 32
+      ? {
+          url: pistonOrigin,
+          authToken: pistonToken,
+          runtimeVersions: {
+            cpp: env.PISTON_CPP_VERSION?.trim() || DEFAULT_PISTON_RUNTIME_VERSIONS.cpp,
+            python: env.PISTON_PYTHON_VERSION?.trim() || DEFAULT_PISTON_RUNTIME_VERSIONS.python,
+            javascript: env.PISTON_JS_VERSION?.trim() || DEFAULT_PISTON_RUNTIME_VERSIONS.javascript,
+          },
+        }
+      : null;
+
+  // Keep sandbox concurrency strictly capped to 1 in Phase 06E piston mode.
+  const requestedConcurrency = parseIntBounded(env.WORKER_MAX_CONCURRENCY, 1, 1, 8);
+  const maxConcurrency = engineMode === "piston" ? 1 : requestedConcurrency;
 
   return {
     databaseUrl,
@@ -111,7 +182,9 @@ export function resolveWorkerConfig(
     engineMode,
     publicExecutionEnabled,
     mockAllowed,
-    maxConcurrency: parseIntBounded(env.WORKER_MAX_CONCURRENCY, 2, 1, 8),
+    pistonAllowed,
+    piston,
+    maxConcurrency,
     leaseDurationMs: parseIntBounded(env.WORKER_LEASE_MS, 30_000, 1_000, 300_000),
     heartbeatIntervalMs: parseIntBounded(env.WORKER_HEARTBEAT_MS, 10_000, 250, 60_000),
     sweepIntervalMs: parseIntBounded(env.WORKER_SWEEP_MS, 5_000, 100, 60_000),

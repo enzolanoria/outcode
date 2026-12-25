@@ -6,11 +6,13 @@ import {
   type SubmissionVerdict,
 } from "@/config/execution";
 
-export type ExecutionEngineMode = "disabled" | "mock" | "judge0";
+export type ExecutionEngineMode = "disabled" | "mock" | "piston" | "judge0";
 
 export type ExecutionEngineConfig = {
   mode: ExecutionEngineMode;
   publicExecutionEnabled: boolean;
+  pistonUrl: string | null;
+  hasPistonAuthToken: boolean;
   judge0Url: string | null;
   hasJudge0AuthToken: boolean;
 };
@@ -49,7 +51,21 @@ export interface ExecutionEngine {
   execute(request: ExecutionRequest): Promise<ExecutionRawResult>;
 }
 
-const VALID_MODES = new Set<ExecutionEngineMode>(["disabled", "mock", "judge0"]);
+const VALID_MODES = new Set<ExecutionEngineMode>(["disabled", "mock", "piston", "judge0"]);
+
+function parseHttpOrigin(rawUrl: string | undefined): string | null {
+  const trimmed = rawUrl?.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (["http:", "https:"].includes(parsed.protocol)) {
+      return parsed.origin;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 export function resolveExecutionEngineConfig(
   env: Record<string, string | undefined> = process.env,
@@ -62,24 +78,17 @@ export function resolveExecutionEngineConfig(
   const publicExecutionEnabled =
     (env.EXECUTION_PUBLIC_ENABLED ?? "false").trim().toLowerCase() === "true";
 
-  const rawUrl = env.JUDGE0_URL?.trim() || null;
-  let judge0Url: string | null = null;
-  if (rawUrl) {
-    try {
-      const parsed = new URL(rawUrl);
-      if (["http:", "https:"].includes(parsed.protocol)) {
-        judge0Url = parsed.origin;
-      }
-    } catch {
-      judge0Url = null;
-    }
-  }
+  const pistonUrl = parseHttpOrigin(env.PISTON_URL);
+  const hasPistonAuthToken = (env.PISTON_AUTH_TOKEN?.trim().length ?? 0) >= 32;
 
+  const judge0Url = parseHttpOrigin(env.JUDGE0_URL);
   const hasJudge0AuthToken = (env.JUDGE0_AUTH_TOKEN?.trim().length ?? 0) >= 16;
 
   return {
     mode,
     publicExecutionEnabled,
+    pistonUrl,
+    hasPistonAuthToken,
     judge0Url,
     hasJudge0AuthToken,
   };
@@ -96,7 +105,7 @@ export function validateExecutionRequestBounds(request: ExecutionRequest): strin
 }
 
 /**
- * Default Phase 06A engine: keeps real code execution disabled until an isolated
+ * Default engine: keeps real code execution disabled until an isolated
  * backend environment is explicitly verified and approved.
  */
 export function createDisabledExecutionEngine(): ExecutionEngine {
@@ -120,7 +129,7 @@ export function createDisabledExecutionEngine(): ExecutionEngine {
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-function isLoopbackAuthUrl(rawUrl: string | undefined): boolean {
+function isLoopbackUrl(rawUrl: string | null | undefined): boolean {
   if (!rawUrl) return false;
   try {
     const parsed = new URL(rawUrl);
@@ -150,22 +159,55 @@ export function isMockExecutionAllowed(
   const localTestOptIn =
     (env.OUTCODE_ALLOW_MOCK_EXECUTION_IN_LOCAL_TEST ?? "false").trim().toLowerCase() === "true";
   const hasExternalOrigins = Boolean(env.REALTIME_ALLOWED_ORIGINS?.trim());
-  return localTestOptIn && !hasExternalOrigins && isLoopbackAuthUrl(env.BETTER_AUTH_URL);
+  return localTestOptIn && !hasExternalOrigins && isLoopbackUrl(env.BETTER_AUTH_URL);
+}
+
+/**
+ * Local Piston execution fails closed unless:
+ * - EXECUTION_PUBLIC_ENABLED is strictly false (public execution stays blocked until 06E.4+ gate).
+ * - PISTON_URL is a valid loopback URL (SSH tunnel to the isolated VM) and PISTON_AUTH_TOKEN >= 32 chars.
+ * - BETTER_AUTH_URL is loopback and REALTIME_ALLOWED_ORIGINS is unset (never enables on public hosts).
+ */
+export function isLocalPistonExecutionAllowed(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  const config = resolveExecutionEngineConfig(env);
+  if (config.mode !== "piston") return false;
+  if (config.publicExecutionEnabled) return false;
+  if (!config.pistonUrl || !isLoopbackUrl(config.pistonUrl)) return false;
+  if (!config.hasPistonAuthToken) return false;
+  if (env.REALTIME_ALLOWED_ORIGINS?.trim()) return false;
+  return isLoopbackUrl(env.BETTER_AUTH_URL);
 }
 
 export type SubmissionExecutionAvailability =
   | { enabled: true; mode: "mock"; isSimulated: true }
+  | { enabled: true; mode: "piston"; isSimulated: false }
   | { enabled: false; reason: "execution_disabled"; message: string };
 
 /**
  * Resolves whether submission enqueueing is permitted in the current environment.
- * Keeps real execution disabled until sandbox verification is approved, and ensures
- * disabled mode rejects submissions before creating any queued jobs.
+ * Keeps real execution disabled by default and public execution strictly disabled, ensuring
+ * misconfigured or disabled modes fail closed before creating any queued jobs.
  */
 export function resolveSubmissionExecutionAvailability(
   env: Record<string, string | undefined> = process.env,
 ): SubmissionExecutionAvailability {
   const config = resolveExecutionEngineConfig(env);
+  if (config.publicExecutionEnabled) {
+    return {
+      enabled: false,
+      reason: "execution_disabled",
+      message: "Public code execution is disabled until sandbox security verification is approved.",
+    };
+  }
+  if (config.mode === "piston" && isLocalPistonExecutionAllowed(env)) {
+    return {
+      enabled: true,
+      mode: "piston",
+      isSimulated: false,
+    };
+  }
   if (config.mode === "mock" && isMockExecutionAllowed(env)) {
     return {
       enabled: true,
@@ -177,9 +219,11 @@ export function resolveSubmissionExecutionAvailability(
     enabled: false,
     reason: "execution_disabled",
     message:
-      config.mode === "judge0"
-        ? "Live sandbox code execution is not enabled yet. Sandbox verification is required before accepting submissions."
-        : "Code execution is currently disabled on this instance.",
+      config.mode === "piston"
+        ? "Local sandbox execution is not configured securely (requires loopback PISTON_URL, >= 32-char PISTON_AUTH_TOKEN, loopback BETTER_AUTH_URL, and EXECUTION_PUBLIC_ENABLED=false)."
+        : config.mode === "judge0"
+          ? "Live sandbox code execution is not enabled yet. Sandbox verification is required before accepting submissions."
+          : "Code execution is currently disabled on this instance.",
   };
 }
 
@@ -220,6 +264,6 @@ export function getExecutionEngine(
     return createDisabledExecutionEngine();
   }
   throw new Error(
-    `Execution engine mode "${config.mode}" is not enabled in Phase 06. Complete sandbox approval before enabling live execution.`,
+    `Execution engine mode "${config.mode}" runs exclusively inside @outcode/worker, never inside @outcode/web.`,
   );
 }

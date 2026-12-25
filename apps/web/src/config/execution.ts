@@ -27,7 +27,7 @@ export const EXECUTION_LIMITS = {
   MAX_PROCESSES_AND_THREADS: 64,
   MAX_SANDBOX_FILE_SIZE_KB: 1_024,
   DEFAULT_GLOBAL_QUEUE_CAPACITY: 50,
-  DEFAULT_WORKER_CONCURRENCY: 2,
+  DEFAULT_WORKER_CONCURRENCY: 1,
   DEFAULT_JOB_MAX_ATTEMPTS: 3,
   DEFAULT_JOB_LEASE_MS: 30_000,
   DEFAULT_JOB_HEARTBEAT_MS: 10_000,
@@ -38,6 +38,9 @@ export type LanguageExecutionSpec = {
   label: string;
   monacoLanguage: "python" | "cpp" | "javascript";
   sourceFileName: string;
+  /** Pinned Piston v2 language identifier and verified Option B version. */
+  pistonLanguage: "c++" | "python" | "javascript";
+  defaultPistonVersion: string;
   /** Default Judge0 CE v1.13.1 language_id (configurable per deployment). */
   defaultJudge0LanguageId: number;
   cpuTimeMultiplier: number;
@@ -53,6 +56,8 @@ export const LANGUAGE_EXECUTION_SPECS: Record<ExecutionLanguage, LanguageExecuti
     label: "C++ (GCC)",
     monacoLanguage: "cpp",
     sourceFileName: "main.cpp",
+    pistonLanguage: "c++",
+    defaultPistonVersion: "13.3.0",
     defaultJudge0LanguageId: 54,
     cpuTimeMultiplier: 1.0,
     wallTimeMaxMs: 5_000,
@@ -65,6 +70,8 @@ export const LANGUAGE_EXECUTION_SPECS: Record<ExecutionLanguage, LanguageExecuti
     label: "Python 3",
     monacoLanguage: "python",
     sourceFileName: "main.py",
+    pistonLanguage: "python",
+    defaultPistonVersion: "3.12.3",
     defaultJudge0LanguageId: 71,
     cpuTimeMultiplier: 2.5,
     wallTimeMaxMs: 10_000,
@@ -77,6 +84,8 @@ export const LANGUAGE_EXECUTION_SPECS: Record<ExecutionLanguage, LanguageExecuti
     label: "JavaScript (Node.js)",
     monacoLanguage: "javascript",
     sourceFileName: "main.js",
+    pistonLanguage: "javascript",
+    defaultPistonVersion: "24.24.0",
     defaultJudge0LanguageId: 63,
     cpuTimeMultiplier: 2.0,
     wallTimeMaxMs: 8_000,
@@ -216,7 +225,7 @@ export type SubmissionSnapshot = {
   status: SubmissionStatus;
   verdict: SubmissionVerdict | null;
   statusSeq: number;
-  executionMode: "mock" | "judge0" | "disabled";
+  executionMode: "mock" | "piston" | "judge0" | "disabled";
   isSimulated: boolean;
   passedCount: number;
   totalCount: number;
@@ -253,7 +262,7 @@ export type SubmissionListItem = {
   status: SubmissionStatus;
   verdict: SubmissionVerdict | null;
   statusSeq: number;
-  executionMode: "mock" | "judge0" | "disabled";
+  executionMode: "mock" | "piston" | "judge0" | "disabled";
   isSimulated: boolean;
   passedCount: number;
   totalCount: number;
@@ -268,7 +277,7 @@ export type PracticeCompletionStatus = "unstarted" | "attempted" | "simulated_ac
 
 export type ExecutionAvailabilityInfo = {
   enabled: boolean;
-  mode: "disabled" | "mock";
+  mode: "disabled" | "mock" | "piston";
   isSimulated: boolean;
   message: string;
 };

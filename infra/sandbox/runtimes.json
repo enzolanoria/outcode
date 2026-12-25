@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "description": "Pinned security-maintained sandbox stack and player runtime manifest for Outcode Phase 06E (Option B).",
+  "sandbox": {
+    "baseImage": "ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09",
+    "baseDigestVerifiedAt": "2026-12-25 (Phase 06E.2 live pull inside outcode-sandbox)",
+    "baseLifecycle": "Ubuntu 24.04 LTS (Noble Numbat) — standard security support through May 2029",
+    "isolateRepo": "https://github.com/ioi/isolate.git",
+    "isolateRef": "v2.7",
+    "pistonRepo": "https://github.com/engineer-man/piston.git",
+    "pistonCommit": "de2b365ac759670a3a0d13ea208a0869a92c7e64",
+    "nocamelCommit": "89a5bfbbd07c72c302d968b967d0f4fe54846544",
+    "oomPatch": "infra/sandbox/patch-job-oom.mjs (forwards kernel isolate cg-oom-killed:1 -> oom_killed boolean)"
+  },
+  "resourceBudget": {
+    "vmVcpu": 2,
+    "vmRamMb": 2048,
+    "vmDiskGb": 12,
+    "pistonContainerMemMb": 1024,
+    "proxyContainerMemMb": 128,
+    "maxConcurrentJobs": 1,
+    "workerMaxConcurrency": 1,
+    "compileMemoryLimitBytes": 536870912,
+    "runMemoryLimitBytes": 536870912,
+    "compileTimeoutMs": 10000,
+    "runTimeoutMs": 10000,
+    "outputMaxBytes": 65536,
+    "maxProcessCount": 64,
+    "maxOpenFiles": 256,
+    "maxFileSizeBytes": 10485760,
+    "disableNetworking": true
+  },
+  "runtimes": {
+    "cpp": {
+      "pistonLanguage": "c++",
+      "source": "ubuntu-24.04-apt-security",
+      "package": "g++",
+      "version": "13.3.0",
+      "expectedVersionRange": "^13.3.0",
+      "compileFlags": "-O2 -std=c++17",
+      "maintenanceStatus": "Canonical Ubuntu 24.04 LTS security updates through 2029"
+    },
+    "python": {
+      "pistonLanguage": "python",
+      "source": "ubuntu-24.04-apt-security",
+      "package": "python3",
+      "version": "3.12.3",
+      "expectedVersionRange": "^3.12.3",
+      "maintenanceStatus": "Canonical Ubuntu 24.04 LTS security backports through 2029 (upstream Python 3.12 supported through Oct 2028)"
+    },
+    "javascript": {
+      "pistonLanguage": "javascript",
+      "source": "nodejs-official-dist",
+      "version": "24.24.0",
+      "expectedVersionRange": "24.24.0",
+      "url": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.xz",
+      "sha256": "e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17",
+      "maintenanceStatus": "Node.js 24 LTS (Krypton) security maintenance through April 30, 2028"
+    }
+  }
+}

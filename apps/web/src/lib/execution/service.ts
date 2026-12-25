@@ -24,7 +24,7 @@ import type { CreateSubmissionInput } from "./validation";
 const GLOBAL_QUEUE_ADVISORY_LOCK_KEY = 706_001;
 
 type EvaluationConfigRecord = {
-  engineMode: "mock" | "judge0" | "disabled";
+  engineMode: "mock" | "piston" | "judge0" | "disabled";
   isSimulated: boolean;
   problemVersion: number;
   baseTimeLimitMs: number;
@@ -65,7 +65,7 @@ function resolveMaxGlobalQueued(env: Record<string, string | undefined> = proces
 }
 
 function readExecutionMeta(evaluationConfig: Prisma.JsonValue): {
-  executionMode: "mock" | "judge0" | "disabled";
+  executionMode: "mock" | "piston" | "judge0" | "disabled";
   isSimulated: boolean;
   payloadHash: string | null;
 } {
@@ -76,8 +76,10 @@ function readExecutionMeta(evaluationConfig: Prisma.JsonValue): {
   ) {
     const obj = evaluationConfig as Record<string, unknown>;
     const rawMode = obj.engineMode;
-    const executionMode: "mock" | "judge0" | "disabled" =
-      rawMode === "mock" || rawMode === "judge0" || rawMode === "disabled" ? rawMode : "disabled";
+    const executionMode: "mock" | "piston" | "judge0" | "disabled" =
+      rawMode === "mock" || rawMode === "piston" || rawMode === "judge0" || rawMode === "disabled"
+        ? rawMode
+        : "disabled";
     const isSimulated = obj.isSimulated === true || executionMode === "mock";
     const payloadHash = typeof obj.payloadHash === "string" ? obj.payloadHash : null;
     return { executionMode, isSimulated, payloadHash };

@@ -2,6 +2,7 @@ import pg from "pg";
 import { EXECUTION_JOBS_PG_CHANNEL } from "@outcode/realtime-contracts";
 import type { WorkerConfig } from "./config.ts";
 import { evaluateSubmissionWithEngine } from "./evaluator.ts";
+import { createPistonWorkerEngine } from "./engines/piston.ts";
 import {
   createDeterministicMockWorkerEngine,
   createDisabledWorkerEngine,
@@ -23,6 +24,13 @@ export type ExecutionWorkerOptions = {
 };
 
 export function resolveWorkerEngine(config: WorkerConfig): WorkerExecutionEngine {
+  if (config.engineMode === "piston" && config.pistonAllowed && config.piston) {
+    return createPistonWorkerEngine({
+      baseUrl: config.piston.url,
+      authToken: config.piston.authToken,
+      runtimeVersions: config.piston.runtimeVersions,
+    });
+  }
   if (config.engineMode === "mock" && config.mockAllowed) {
     return createDeterministicMockWorkerEngine({
       env: {
@@ -233,6 +241,16 @@ export function createExecutionWorker(options: ExecutionWorkerOptions) {
       if (engine.kind === "disabled") {
         // Keep retention cleanup idle-safe and claim zero execution jobs while disabled.
         return;
+      }
+
+      if (engine.healthCheck) {
+        const health = await engine.healthCheck();
+        if (!health.ok) {
+          started = false;
+          throw new Error(
+            `Refusing to start @outcode/worker (${engine.kind}): ${health.reason ?? "sandbox health check failed."}`,
+          );
+        }
       }
 
       await connectListener();
