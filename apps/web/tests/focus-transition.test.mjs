@@ -34,7 +34,8 @@ test("Focus transition config matches exact opacity, blur, scale, duration, and 
   assert.equal(FOCUS_TRANSITION_CONFIG.initialBlurPx, 4);
   assert.equal(FOCUS_TRANSITION_CONFIG.initialScale, 0.99);
   assert.equal(FOCUS_TRANSITION_CONFIG.finalScale, 1);
-  assert.equal(FOCUS_TRANSITION_CONFIG.durationSec, 0.32);
+  assert.equal(FOCUS_TRANSITION_CONFIG.durationSec, 0.18);
+  assert.equal(FOCUS_TRANSITION_CONFIG.liteDurationSec, 0.14);
   assert.deepEqual(FOCUS_TRANSITION_CONFIG.ease, [0.2, 0.7, 0.2, 1]);
 
   const full = buildFocusKeyframes("full");

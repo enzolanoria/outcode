@@ -479,9 +479,13 @@ export function PracticeWorkbench({
     setLanguage(nextLanguage);
   }
 
-  function handleCodeChange(nextValue: string) {
-    drafts.updateBuffer(languageRef.current, nextValue);
-  }
+  const { updateBuffer } = drafts;
+  const handleCodeChange = useCallback(
+    (nextValue: string) => {
+      updateBuffer(languageRef.current, nextValue);
+    },
+    [updateBuffer],
+  );
 
   async function handleConfirmReset() {
     setResetPending(true);

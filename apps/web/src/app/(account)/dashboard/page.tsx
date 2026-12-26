@@ -18,7 +18,7 @@ import { modes } from "@/config/content";
 import { isMultiplayerEnabled } from "@/config/deployment";
 import { skills, languages } from "@/config/profile";
 import { getPrisma } from "@/lib/db";
-import { listPublishedProblemsForUser } from "@/lib/execution/problems";
+import { getDashboardPracticeCounts } from "@/lib/execution/problems";
 import { getActiveRoomForUser } from "@/lib/rooms/service";
 import { requireProfile } from "@/lib/session";
 
@@ -28,13 +28,13 @@ export default async function DashboardPage() {
   const profile = await requireProfile();
   const prisma = getPrisma();
   const multiplayerEnabled = isMultiplayerEnabled();
-  const [activeRoom, practiceProblems] = await Promise.all([
+  const [activeRoom, practiceCounts] = await Promise.all([
     multiplayerEnabled ? getActiveRoomForUser(prisma, profile.userId) : Promise.resolve(null),
-    listPublishedProblemsForUser(prisma, profile.userId),
+    getDashboardPracticeCounts(prisma, profile.userId),
   ]);
   const activeMode = activeRoom ? getRoomModeMeta(activeRoom.mode) : null;
   const completed = profile.skillClassification !== "unranked";
-  const solvedCount = practiceProblems.filter((p) => p.completionStatus === "solved").length;
+  const solvedCount = practiceCounts.solved;
 
   return (
     <main id="main" className="dashboard-page">
@@ -110,7 +110,7 @@ export default async function DashboardPage() {
               <Code2 aria-hidden="true" size={24} />
             </span>
             <span className="dashboard-status">
-              {practiceProblems.length} {practiceProblems.length === 1 ? "problem" : "problems"} ·{" "}
+              {practiceCounts.total} {practiceCounts.total === 1 ? "problem" : "problems"} ·{" "}
               {solvedCount} solved
             </span>
           </div>

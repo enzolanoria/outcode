@@ -47,7 +47,7 @@ test(
     const { PrismaPg } = await import("@prisma/adapter-pg");
     const { PrismaClient } = await import("../src/generated/prisma/client.ts");
     const { CURATED_PROBLEMS } = await import("../src/lib/execution/problem-bank.ts");
-    const { getPracticeLibraryForUser, listPublishedProblemsForUser } =
+    const { getDashboardPracticeCounts, getPracticeLibraryForUser, listPublishedProblemsForUser } =
       await import("../src/lib/execution/problems.ts");
     const { seedCuratedProblems } = await import("../src/lib/execution/seed.ts");
     const { createSubmissionAndEnqueueJob } = await import("../src/lib/execution/service.ts");
@@ -337,6 +337,10 @@ test(
           });
 
           const library = await listPublishedProblemsForUser(prisma, alice.id);
+          assert.deepEqual(await getDashboardPracticeCounts(prisma, alice.id), {
+            total: library.length,
+            solved: library.filter((p) => p.completionStatus === "solved").length,
+          });
           const statusMap = Object.fromEntries(library.map((p) => [p.slug, p.completionStatus]));
           assert.equal(statusMap["pair-signal"], "simulated_accepted");
           assert.equal(statusMap["bracket-audit"], "solved");

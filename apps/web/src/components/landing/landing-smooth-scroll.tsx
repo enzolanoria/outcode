@@ -4,6 +4,13 @@ import { useEffect } from "react";
 import Lenis from "lenis";
 import { cancelFrame, frame } from "motion/react";
 
+function preventLandingScroll(node: Element) {
+  return Boolean(
+    document.querySelector("dialog[open]") ||
+    node.closest("dialog, [data-lenis-prevent], .code-editor, .match-body, #mobile-nav"),
+  );
+}
+
 function isSingularityBlockingScroll(): boolean {
   const state = document.documentElement.dataset.singularity;
   return state === "active" || state === "playing";
@@ -58,7 +65,7 @@ export function LandingSmoothScroll() {
 
       if (hash === "top") {
         event.preventDefault();
-        lenis.scrollTo(0, { duration: 1.05 });
+        lenis.scrollTo(0, { duration: 0.6 });
         try {
           window.history.pushState(null, "", "#top");
         } catch {
@@ -74,7 +81,7 @@ export function LandingSmoothScroll() {
       const offset = hash === "main" ? 0 : -getHeaderOffset();
       lenis.scrollTo(destination, {
         offset,
-        duration: 1.1,
+        duration: 0.6,
       });
 
       try {
@@ -118,16 +125,29 @@ export function LandingSmoothScroll() {
       if (motionMedia.matches || lenis) return;
 
       lenis = new Lenis({
-        duration: 1.15,
+        duration: 0.65,
         easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
         smoothWheel: true,
         syncTouch: false,
         autoRaf: false,
-        prevent: (node) => {
-          if (document.querySelector("dialog[open]")) return true;
-          return Boolean(
-            node.closest("dialog, [data-lenis-prevent], .code-editor, .match-body, #mobile-nav"),
-          );
+        prevent: preventLandingScroll,
+        virtualScroll: ({ event, deltaY }) => {
+          // Lenis adds wheel deltas to its destination. On reversal, discard
+          // the unfinished distance before it applies the new delta.
+          if (
+            lenis?.isScrolling === "smooth" &&
+            !lenis.isStopped &&
+            !lenis.isLocked &&
+            event instanceof WheelEvent &&
+            !event.ctrlKey &&
+            !event.defaultPrevented &&
+            (lenis.targetScroll - lenis.animatedScroll) * deltaY < 0 &&
+            event.target instanceof Element &&
+            !preventLandingScroll(event.target)
+          ) {
+            lenis.reset();
+          }
+          return true;
         },
       });
 

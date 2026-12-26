@@ -385,6 +385,8 @@ test(
     await page.getByRole("tab", { name: /All problems/ }).click();
     await page.getByLabel("Filter by completion status").selectOption("browser_checked");
     await page.locator('[data-completion="browser_checked"]').first().waitFor();
+    await page.goto("/dashboard");
+    await page.getByText("119 problems · 0 solved", { exact: true }).waitFor();
     for (let i = 0; i < 21; i++) {
       const res = await post();
       if (res.status() === 429) {

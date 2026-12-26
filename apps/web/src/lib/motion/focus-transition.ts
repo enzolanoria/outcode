@@ -1,6 +1,6 @@
 export const FOCUS_TRANSITION_CONFIG = {
-  durationSec: 0.32,
-  liteDurationSec: 0.26,
+  durationSec: 0.18,
+  liteDurationSec: 0.14,
   safetyDeadlineMs: 460,
   ease: [0.2, 0.7, 0.2, 1] as const,
   initialOpacity: 0,
@@ -36,7 +36,7 @@ export function isFocusExcludedPathname(pathname: string | null | undefined): bo
  * Selects the Focus transition tier:
  * - `"none"` when `prefers-reduced-motion: reduce` is enabled
  * - `"lite"` on constrained devices (avoids GPU-expensive blur filters while preserving subtle opacity/scale)
- * - `"full"` on capable devices (opacity 0->1, blur 4px->0px, scale 0.99->1 over 320ms)
+ * - `"full"` on capable devices (opacity 0->1, blur 4px->0px, scale 0.99->1 over 180ms)
  */
 export function detectFocusTransitionMode(env: FocusEnvironment): FocusTransitionMode {
   if (env.reducedMotion) return "none";

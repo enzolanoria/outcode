@@ -129,6 +129,56 @@ html[data-singularity="revealing"] .hero {
   fill: var(--singularity-brand-ink);
 }
 
+/* Bounds relative to the original 420 180 1360 386 logo viewBox. */
+.singularity-speed-line,
+.singularity-period {
+  position: absolute;
+  overflow: hidden;
+  contain: paint;
+  fill: var(--color-accent);
+}
+
+.singularity-speed-line svg,
+.singularity-period svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.singularity-speed-line {
+  left: calc(232 / 1360 * 100%);
+  top: calc(287 / 386 * 100%);
+  width: calc(947 / 1360 * 100%);
+  height: calc(30 / 386 * 100%);
+  animation: singularity-draw-line 420ms 150ms both;
+}
+
+@keyframes singularity-draw-line {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+
+.singularity-period {
+  left: calc(1284.5 / 1360 * 100%);
+  top: calc(210.5 / 386 * 100%);
+  width: calc(54 / 1360 * 100%);
+  height: calc(54 / 386 * 100%);
+  animation: singularity-show-period 220ms 390ms both;
+}
+
+@keyframes singularity-show-period {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 /* Each letter clips the exact slanted glyph from the authentic outcode-logo.png artwork. */
 .singularity-glyph-fill {
   position: absolute;

@@ -499,3 +499,26 @@ export async function getPublishedProblemBySlug(
     publicTestCases: problem.activeRevision.testCases,
   };
 }
+
+// Dashboard totals need neither test cases nor the user's full submission history.
+export async function getDashboardPracticeCounts(prisma: PrismaClient, userId: string) {
+  const [published, accepted] = await Promise.all([
+    prisma.problem.findMany({
+      where: { isPublished: true, activeRevisionId: { not: null } },
+      select: { id: true },
+    }),
+    prisma.submission.findMany({
+      where: { userId, kind: "submit", status: "completed", verdict: "accepted" },
+      select: { problemId: true, evaluationConfig: true },
+    }),
+  ]);
+  const verified = new Set(
+    accepted
+      .filter((row) => evaluationKind(row.evaluationConfig) === "verified")
+      .map((row) => row.problemId),
+  );
+  return {
+    total: published.length,
+    solved: published.filter((row) => verified.has(row.id)).length,
+  };
+}

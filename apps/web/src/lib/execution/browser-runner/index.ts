@@ -33,9 +33,12 @@ async function download(language: ExecutionLanguage, progress: Progress, signal:
   const total = files.reduce((sum, f) => sum + f.size, 0);
   let loaded = 0;
   let lastPercent = -1;
+  let lastReport = -Infinity;
   const report = () => {
     const percent = Math.floor((loaded * 100) / total);
-    if (percent === lastPercent) return;
+    const now = performance.now();
+    if (percent === lastPercent || (percent < 100 && now - lastReport < 80)) return;
+    lastReport = now;
     lastPercent = percent;
     progress(
       "Loading " +

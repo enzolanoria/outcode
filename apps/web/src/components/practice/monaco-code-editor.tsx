@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Editor, { loader, type OnMount } from "@monaco-editor/react";
 import type * as MonacoTypes from "monaco-editor";
 // Import only the Monaco editor API, core editor interactions, and Outcode's 3 supported languages
@@ -417,6 +417,46 @@ export default function MonacoCodeEditor({
     });
   };
 
+  const handleChange = useCallback(
+    (value: string | undefined) => onChange(value ?? ""),
+    [onChange],
+  );
+  const options = useMemo<MonacoTypes.editor.IStandaloneEditorConstructionOptions>(
+    () => ({
+      automaticLayout: true,
+      readOnly,
+      fontFamily: '"JetBrains Mono Variable", "JetBrains Mono", monospace',
+      fontSize: preferences.fontSize,
+      lineHeight: Math.round(preferences.fontSize * 1.55),
+      tabSize: preferences.tabSize,
+      insertSpaces: true,
+      wordWrap: preferences.wordWrap,
+      minimap: { enabled: preferences.minimap },
+      bracketPairColorization: { enabled: true },
+      autoIndent: "full",
+      autoClosingBrackets: "always",
+      autoClosingQuotes: "always",
+      scrollBeyondLastLine: false,
+      smoothScrolling: false,
+      renderLineHighlight: "line",
+      padding: { top: 14, bottom: 14 },
+      quickSuggestions: { other: true, comments: false, strings: false },
+      suggestOnTriggerCharacters: true,
+      tabCompletion: "on",
+      accessibilitySupport: "auto",
+      ariaLabel: `${languageLabel ?? LANGUAGE_EXECUTION_SPECS[language].label} code editor`,
+    }),
+    [
+      language,
+      languageLabel,
+      readOnly,
+      preferences.fontSize,
+      preferences.tabSize,
+      preferences.wordWrap,
+      preferences.minimap,
+    ],
+  );
+
   const monacoLanguage = LANGUAGE_EXECUTION_SPECS[language].monacoLanguage;
 
   return (
@@ -431,36 +471,13 @@ export default function MonacoCodeEditor({
           registerCherryThemesAndCompletions(monacoApi);
         }}
         onMount={handleMount}
-        onChange={(nextValue) => onChange(nextValue ?? "")}
+        onChange={handleChange}
         loading={
           <div className="practice-editor-loading" role="status">
             Loading code editor…
           </div>
         }
-        options={{
-          automaticLayout: true,
-          readOnly,
-          fontFamily: '"JetBrains Mono Variable", "JetBrains Mono", monospace',
-          fontSize: preferences.fontSize,
-          lineHeight: Math.round(preferences.fontSize * 1.55),
-          tabSize: preferences.tabSize,
-          insertSpaces: true,
-          wordWrap: preferences.wordWrap,
-          minimap: { enabled: preferences.minimap },
-          bracketPairColorization: { enabled: true },
-          autoIndent: "full",
-          autoClosingBrackets: "always",
-          autoClosingQuotes: "always",
-          scrollBeyondLastLine: false,
-          smoothScrolling: false,
-          renderLineHighlight: "line",
-          padding: { top: 14, bottom: 14 },
-          quickSuggestions: { other: true, comments: false, strings: false },
-          suggestOnTriggerCharacters: true,
-          tabCompletion: "on",
-          accessibilitySupport: "auto",
-          ariaLabel: `${languageLabel ?? LANGUAGE_EXECUTION_SPECS[language].label} code editor`,
-        }}
+        options={options}
       />
     </div>
   );

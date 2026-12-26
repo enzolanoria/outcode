@@ -1,3 +1,4 @@
+import { cache } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PracticeWorkbench } from "@/components/practice/practice-workbench";
@@ -11,13 +12,15 @@ import { requireProfile } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
+const loadProblem = cache((slug: string) => getPublishedProblemBySlug(getPrisma(), slug));
+
 export async function generateMetadata({
   params,
 }: {
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const problem = await getPublishedProblemBySlug(getPrisma(), slug);
+  const problem = await loadProblem(slug);
   return {
     title: problem ? `${problem.title} — Practice | outcode` : "Practice | outcode",
   };
@@ -32,7 +35,7 @@ export default async function PracticeProblemPage({
   const { slug } = await params;
   const prisma = getPrisma();
 
-  const problem = await getPublishedProblemBySlug(prisma, slug);
+  const problem = await loadProblem(slug);
   if (!problem) {
     notFound();
   }

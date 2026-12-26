@@ -1037,45 +1037,20 @@ export function SingularityIntro() {
                 />
               ))}
 
-              {/* Exact cherry speed-bar, three slanted trailing dashes, and signature period */}
-              <svg
-                className="singularity-layer-svg"
-                viewBox={`${OUTCODE_LOGO_VIEWBOX.minX} ${OUTCODE_LOGO_VIEWBOX.minY} ${OUTCODE_LOGO_VIEWBOX.width} ${OUTCODE_LOGO_VIEWBOX.height}`}
-              >
-                <motion.polygon
-                  points={OUTCODE_ACCENTS.underlineBar}
-                  className="singularity-accent-fill"
-                  style={{ transformBox: "fill-box", transformOrigin: "0% 50%" }}
-                  initial={{ scaleX: 0, opacity: 0.2 }}
-                  animate={{ scaleX: 1, opacity: 1 }}
-                  transition={{ duration: 0.34, delay: 0.15, ease: PRECISION_EASE }}
-                />
-                {OUTCODE_ACCENTS.dashes.map((points, index) => (
-                  <motion.polygon
-                    key={points}
-                    points={points}
-                    className="singularity-accent-fill"
-                    style={{ transformBox: "fill-box", transformOrigin: "50% 50%" }}
-                    initial={{ opacity: 0, x: -14, scale: 0.6 }}
-                    animate={{ opacity: 1, x: 0, scale: 1 }}
-                    transition={{
-                      duration: 0.2,
-                      delay: 0.38 + index * 0.045,
-                      ease: PRECISION_EASE,
-                    }}
-                  />
-                ))}
-                <motion.circle
-                  cx={OUTCODE_ACCENTS.period.cx}
-                  cy={OUTCODE_ACCENTS.period.cy}
-                  r={OUTCODE_ACCENTS.period.r}
-                  className="singularity-accent-fill"
-                  style={{ transformBox: "fill-box", transformOrigin: "50% 50%" }}
-                  initial={{ opacity: 0, scale: 0 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  transition={{ duration: 0.24, delay: 0.39, ease: PRECISION_EASE }}
-                />
-              </svg>
+              {/* Keep accent paint in two small viewports, outside the glyphs' 3D layers. */}
+              <div className="singularity-speed-line">
+                <svg viewBox="652 467 947 30" preserveAspectRatio="none">
+                  <polygon points={OUTCODE_ACCENTS.underlineBar} />
+                  {OUTCODE_ACCENTS.dashes.map((points) => (
+                    <polygon key={points} points={points} />
+                  ))}
+                </svg>
+              </div>
+              <div className="singularity-period">
+                <svg viewBox="1704.5 390.5 54 54">
+                  <circle {...OUTCODE_ACCENTS.period} />
+                </svg>
+              </div>
             </div>
           )}
         </motion.div>
