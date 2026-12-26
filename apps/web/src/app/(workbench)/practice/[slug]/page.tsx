@@ -31,11 +31,10 @@ export default async function PracticeProblemPage({
 }: {
   params: Promise<{ slug: string }>;
 }) {
-  const profile = await requireProfile();
   const { slug } = await params;
   const prisma = getPrisma();
+  const [profile, problem] = await Promise.all([requireProfile(), loadProblem(slug)]);
 
-  const problem = await loadProblem(slug);
   if (!problem) {
     notFound();
   }
@@ -49,10 +48,15 @@ export default async function PracticeProblemPage({
           problemSlug: problem.slug,
           limit: 20,
         }),
-    listAuthorizedDrafts(prisma, profile.userId, {
-      problemSlug: problem.slug,
-      matchId: null,
-    }),
+    listAuthorizedDrafts(
+      prisma,
+      profile.userId,
+      {
+        problemSlug: problem.slug,
+        matchId: null,
+      },
+      { id: problem.id, slug: problem.slug },
+    ),
     browser
       ? prisma.browserPracticeCheck.findMany({
           where: { userId: profile.userId, problemId: problem.id },

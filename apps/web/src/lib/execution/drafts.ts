@@ -186,6 +186,7 @@ export async function listAuthorizedDrafts(
   prisma: PrismaClient,
   userId: string,
   query: GetDraftsQueryInput,
+  knownProblem?: { id: string; slug: string },
 ): Promise<ListDraftsResult> {
   const matchId = query.matchId ?? null;
   const scope = await authorizeDraftScope(prisma, userId, matchId, query.problemSlug, "read");
@@ -193,14 +194,17 @@ export async function listAuthorizedDrafts(
     return { status: "forbidden_scope" };
   }
 
-  const problem = await prisma.problem.findFirst({
-    where: {
-      slug: query.problemSlug,
-      isPublished: true,
-      activeRevisionId: { not: null },
-    },
-    select: { id: true, slug: true },
-  });
+  const problem =
+    knownProblem && knownProblem.slug === query.problemSlug
+      ? knownProblem
+      : await prisma.problem.findFirst({
+          where: {
+            slug: query.problemSlug,
+            isPublished: true,
+            activeRevisionId: { not: null },
+          },
+          select: { id: true, slug: true },
+        });
   if (!problem) {
     return { status: "not_found" };
   }

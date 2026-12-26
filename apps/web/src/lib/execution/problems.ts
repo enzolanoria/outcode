@@ -140,13 +140,10 @@ async function loadHiddenCountsByRevision(
   try {
     const rows = await prisma.$queryRaw<
       Array<{ problemRevisionId: string; hiddenTestCount: number }>
-    >`SELECT "problemRevisionId", "hiddenTestCount" FROM "problem_revision_hidden_counts"`;
-    const allowed = new Set(revisionIds);
+    >`SELECT "problemRevisionId", "hiddenTestCount" FROM "problem_revision_hidden_counts" WHERE "problemRevisionId" = ANY(${revisionIds}::text[])`;
     const map = new Map<string, number>();
     for (const row of rows) {
-      if (allowed.has(row.problemRevisionId)) {
-        map.set(row.problemRevisionId, Number(row.hiddenTestCount) || 0);
-      }
+      map.set(row.problemRevisionId, Number(row.hiddenTestCount) || 0);
     }
     return map;
   } catch {
