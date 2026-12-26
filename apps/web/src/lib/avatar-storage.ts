@@ -156,6 +156,13 @@ async function readBoundedResponseBuffer(res: Response, maxBytes: number): Promi
   return Buffer.concat(chunks, total);
 }
 
+function storageHeaders(key: string): Record<string, string> {
+  // Modern Supabase secret keys are opaque. Only legacy service-role JWTs use Bearer.
+  return key.startsWith("sb_secret_")
+    ? { apikey: key }
+    : { apikey: key, Authorization: `Bearer ${key}` };
+}
+
 async function supabaseUploadAvatar(
   config: Extract<AvatarStorageConfig, { driver: "supabase" }>,
   filename: string,
@@ -170,8 +177,7 @@ async function supabaseUploadAvatar(
     const res = await fetchImpl(supabaseObjectUrl(config, filename), {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${config.serviceRoleKey}`,
-        apikey: config.serviceRoleKey,
+        ...storageHeaders(config.serviceRoleKey),
         "Content-Type": "image/webp",
         "x-upsert": "false",
       },
@@ -199,10 +205,7 @@ async function supabaseReadAvatar(
   try {
     const res = await fetchImpl(supabaseObjectUrl(config, filename), {
       method: "GET",
-      headers: {
-        Authorization: `Bearer ${config.serviceRoleKey}`,
-        apikey: config.serviceRoleKey,
-      },
+      headers: storageHeaders(config.serviceRoleKey),
       redirect: "error",
       signal: controller.signal,
     });
@@ -230,10 +233,7 @@ async function supabaseRemoveAvatar(
   try {
     const res = await fetchImpl(supabaseObjectUrl(config, filename), {
       method: "DELETE",
-      headers: {
-        Authorization: `Bearer ${config.serviceRoleKey}`,
-        apikey: config.serviceRoleKey,
-      },
+      headers: storageHeaders(config.serviceRoleKey),
       redirect: "error",
       signal: controller.signal,
     });

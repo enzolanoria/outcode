@@ -17,7 +17,7 @@ registerHooks({
     }
     if (
       specifier.startsWith(".") &&
-      context.parentURL?.includes("/generated/prisma/") &&
+      (context.parentURL?.includes("/generated/prisma/") || specifier === "./supabase-root-ca") &&
       !/\.[cm]?[jt]s$/.test(specifier)
     ) {
       return nextResolve(specifier + ".ts", context);

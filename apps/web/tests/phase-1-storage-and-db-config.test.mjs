@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
+import { X509Certificate } from "node:crypto";
+import pg from "pg";
 import http from "node:http";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
@@ -27,7 +29,7 @@ registerHooks({
   },
 });
 
-const { resolvePgPoolMax } = await import("../src/lib/db.ts");
+const { resolvePgPoolMax, resolvePgConnection } = await import("../src/lib/db.ts");
 const { AvatarUploadError, readAvatar, removeAvatar, resolveAvatarStorageConfig, storeAvatar } =
   await import("../src/lib/avatar-storage.ts");
 
@@ -39,6 +41,35 @@ async function createSamplePngFile() {
     .toBuffer();
   return new File([buf], "avatar.png", { type: "image/png" });
 }
+
+test("pg keeps verified Supabase TLS after parsing the production and LAN pooler URLs", () => {
+  const host = "aws-1-ap-southeast-1.pooler.supabase.com";
+  for (const endpoint of [
+    "6543/postgres?sslmode=verify-full",
+    "6543/postgres?pgbouncer=true&sslmode=require",
+    "5432/postgres",
+  ]) {
+    const config = resolvePgConnection(`postgresql://${host}:${endpoint}`);
+    const client = new pg.Client(config);
+    assert.equal(client.host, host);
+    assert.equal(client.ssl.rejectUnauthorized, true);
+    assert.equal(client.ssl.checkServerIdentity, undefined);
+    const cert = new X509Certificate(client.ssl.ca);
+    assert.ok(cert.ca);
+    assert.equal(
+      cert.fingerprint256,
+      "80:70:25:AD:50:D4:ED:21:9D:2C:9C:7D:29:9C:00:4F:82:4E:B0:0C:F7:F6:5A:FE:F6:07:D0:7B:72:E6:CA:FA",
+    );
+  }
+  for (const option of ["ssl=false", "host=localhost", "sslrootcert=untrusted"]) {
+    assert.throws(
+      () => resolvePgConnection(`postgresql://${host}/postgres?${option}`),
+      /Unsupported/,
+    );
+  }
+  const local = "postgresql://127.0.0.1:5432/outcode_test?sslmode=disable";
+  assert.deepEqual(resolvePgConnection(local), { connectionString: local });
+});
 
 test("resolvePgPoolMax defaults to 2 on Vercel serverless, 10 locally, and clamps 1..20", () => {
   assert.equal(resolvePgPoolMax({}), 10);
@@ -130,8 +161,14 @@ test("resolveAvatarStorageConfig fails closed in Vercel production and validates
   );
 });
 
-test("Supabase private avatar storage adapter: upload, WebP validation, read, delete, redirect block, size cap, and error redaction", async (t) => {
-  const serviceKey = "sb_test_service_role_key_must_never_leak_1234567890";
+for (const modern of [false, true]) {
+  test(`Supabase private avatar storage (${modern ? "secret" : "legacy"})`, (t) =>
+    checkAvatarStorage(t, modern));
+}
+
+async function checkAvatarStorage(t, modern) {
+  const serviceKey = (modern ? "sb_secret_" : "legacy_") + "test-only".repeat(4);
+  const expectedAuth = modern ? undefined : `Bearer ${serviceKey}`;
   const objects = new Map();
   let lastRequest = null;
 
@@ -150,7 +187,7 @@ test("Supabase private avatar storage adapter: upload, WebP validation, read, de
       bodyLength: body.length,
     };
 
-    if (req.headers.authorization !== `Bearer ${serviceKey}` || req.headers.apikey !== serviceKey) {
+    if (req.headers.authorization !== expectedAuth || req.headers.apikey !== serviceKey) {
       res.writeHead(401);
       res.end("unauthorized");
       return;
@@ -231,7 +268,7 @@ test("Supabase private avatar storage adapter: upload, WebP validation, read, de
   const filename = await storeAvatar(pngFile, { env });
   assert.match(filename, /^[0-9a-f-]{36}\.webp$/);
   assert.equal(lastRequest.method, "POST");
-  assert.equal(lastRequest.auth, `Bearer ${serviceKey}`);
+  assert.equal(lastRequest.auth, expectedAuth);
   assert.equal(lastRequest.apikey, serviceKey);
   assert.equal(lastRequest.contentType, "image/webp");
   assert.equal(lastRequest.upsert, "false");
@@ -270,4 +307,4 @@ test("Supabase private avatar storage adapter: upload, WebP validation, read, de
       return true;
     },
   );
-});
+}

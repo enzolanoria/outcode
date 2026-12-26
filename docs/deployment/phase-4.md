@@ -108,6 +108,10 @@ The shared package exports compiled files from `dist`. The web build generates P
 
 Exclude owner URLs, `DIRECT_URL`, LAN credentials, realtime secrets, DNS provider tokens and Piston settings. Never use a `NEXT_PUBLIC_` prefix for credentials. Leave production credentials out of Preview and Development.
 
+For the web pooler URL, use `?sslmode=verify-full`. The web adapter handles TLS directly for `*.pooler.supabase.com`, accepting only the `sslmode` and `pgbouncer` URL options. It verifies the hostname and certificate using the public Supabase Root 2021 CA bundled in [supabase-root-ca.ts](../../apps/web/src/lib/supabase-root-ca.ts). No workstation file path or additional Vercel variable is required. Before the root expires on 2031-04-26 or when Supabase rotates it, verify the replacement from Database Settings, update the certificate and test fingerprint, then rebuild. The standalone seeder, migrations, worker and realtime server need their own TLS configuration.
+
+Set `SUPABASE_SERVICE_ROLE_KEY` to a dedicated server-only `sb_secret_` key for Storage. The web app sends it as `apikey` only and retains Bearer support for legacy service-role JWTs. Keep the Data API disabled. Verify a private avatar upload, authenticated retrieval and signed-out denial before accepting the deployment.
+
 - [ ] After deployment approval, confirm the build log uses the pinned versions, the production domain matches `BETTER_AUTH_URL`, and both runtime paths return `Cache-Control: public, max-age=31536000, immutable`. Check actual [function sizes](https://vercel.com/docs/functions/limitations). Then register the owner, complete onboarding, set the immutable ID and separately approve a redeploy to enable analytics. Confirm a non-owner is denied.
 
 ## 4D LAN HTTPS host
