@@ -35,6 +35,7 @@ import { isCompetitiveModeSupported } from "@/config/matches";
 import { languages, skills } from "@/config/profile";
 import type { RoomMemberSnapshot, RoomMode, RoomSnapshot } from "@/config/rooms";
 import { useRoomRealtime } from "@/hooks/use-room-realtime";
+import { copyTextWithFallback } from "@/lib/clipboard";
 import type { RoomTerminalOutcome } from "@/lib/rooms/poller";
 import { resolveMemberPresence } from "@/lib/rooms/realtime-client";
 import {
@@ -255,19 +256,18 @@ export function RoomLobby({
 
   async function copyText(target: "code" | "link", value: string) {
     setCopyError(null);
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
-      await navigator.clipboard.writeText(value);
+    const copied = await copyTextWithFallback(value);
+    if (copied) {
       setCopiedTarget(target);
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
       copyTimerRef.current = setTimeout(() => setCopiedTarget(null), 2200);
-    } catch {
-      setCopyError(
-        target === "code"
-          ? `Copy unavailable. Share code ${snapshot.formattedCode} manually.`
-          : `Copy unavailable. Share /rooms/${snapshot.code} manually.`,
-      );
+      return;
     }
+    setCopyError(
+      target === "code"
+        ? `Copy unavailable. Share code ${snapshot.formattedCode} manually.`
+        : `Copy unavailable. Share /rooms/${snapshot.code} manually.`,
+    );
   }
 
   function handleToggleReady() {

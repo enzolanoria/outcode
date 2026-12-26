@@ -6,6 +6,7 @@ import {
   Clock,
   Cpu,
   FlaskConical,
+  MonitorCheck,
   Loader2,
   TerminalSquare,
   XCircle,
@@ -27,7 +28,8 @@ export const COMPLETION_LABELS: Record<PracticeCompletionStatus, string> = {
   unstarted: "Unstarted",
   attempted: "Attempted",
   simulated_accepted: "Simulated pass",
-  solved: "Solved",
+  solved: "Solved (Server Verified)",
+  browser_checked: "Browser Checked (Public Tests)",
 };
 
 export const VERDICT_LABELS: Record<SubmissionVerdict, string> = {
@@ -54,6 +56,8 @@ export function CompletionStatusBadge({ status }: { status: PracticeCompletionSt
     <span className="practice-status-pill" data-completion={status}>
       {status === "solved" ? (
         <CheckCircle2 size={14} aria-hidden="true" />
+      ) : status === "browser_checked" ? (
+        <MonitorCheck size={14} aria-hidden="true" />
       ) : status === "simulated_accepted" ? (
         <FlaskConical size={14} aria-hidden="true" />
       ) : status === "attempted" ? (

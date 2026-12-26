@@ -18,6 +18,8 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/primitives";
 import {
+  BROWSER_LABELS,
+  BROWSER_NOTE,
   EXECUTION_LANGUAGES,
   LANGUAGE_EXECUTION_SPECS,
   type ExecutionAvailabilityInfo,
@@ -110,6 +112,9 @@ function ProblemRow({
         <div className="practice-row-top">
           {indexNumber !== undefined && <span className="practice-row-index">#{indexNumber}</span>}
           <CompletionStatusBadge status={problem.completionStatus} />
+          {problem.completionStatus === "solved" && problem.browserChecked && (
+            <CompletionStatusBadge status="browser_checked" />
+          )}
           <DifficultyBadge difficulty={problem.difficulty} />
           {showTrackBadges &&
             problem.placements.slice(0, 2).map((pl) => (
@@ -276,6 +281,8 @@ export function PracticeLibrary({
     filters.language !== "all" ||
     filters.status !== "all";
 
+  const browser = executionAvailability.mode === "browser";
+  const totalChecked = problems.filter((p) => p.browserChecked).length;
   const totalSolved = solvedSlugs.size;
   const totalSimulated = problems.filter((p) => p.completionStatus === "simulated_accepted").length;
 
@@ -332,7 +339,15 @@ export function PracticeLibrary({
 
   return (
     <div className="practice-library">
-      {!executionAvailability.enabled ? (
+      {browser ? (
+        <div className="practice-notice" role="note">
+          <Info size={18} aria-hidden="true" />
+          <span>
+            <strong>Browser practice · Public tests only</strong> {BROWSER_NOTE} Only server
+            verification earns Solved.
+          </span>
+        </div>
+      ) : !executionAvailability.enabled ? (
         <div className="practice-notice" role="status">
           <Info size={18} aria-hidden="true" />
           <div>
@@ -393,7 +408,8 @@ export function PracticeLibrary({
 
           <div className="practice-global-stats">
             <span>
-              <strong>{totalSolved}</strong> / {problems.length} solved
+              <strong>{totalSolved}</strong> / {problems.length}{" "}
+              {browser ? "verified · " + totalChecked + " browser-checked" : "solved"}
             </span>
             {totalSimulated > 0 && (
               <span className="practice-simulated-counter">
@@ -959,7 +975,7 @@ export function PracticeLibrary({
                   <option value="all">All languages</option>
                   {EXECUTION_LANGUAGES.map((lang) => (
                     <option key={lang} value={lang}>
-                      {LANGUAGE_EXECUTION_SPECS[lang].label}
+                      {browser ? BROWSER_LABELS[lang] : LANGUAGE_EXECUTION_SPECS[lang].label}
                     </option>
                   ))}
                 </select>
@@ -980,6 +996,9 @@ export function PracticeLibrary({
                   <option value="all">All statuses</option>
                   <option value="unstarted">{COMPLETION_LABELS.unstarted}</option>
                   <option value="attempted">{COMPLETION_LABELS.attempted}</option>
+                  {browser && (
+                    <option value="browser_checked">{COMPLETION_LABELS.browser_checked}</option>
+                  )}
                   <option value="solved">{COMPLETION_LABELS.solved}</option>
                   {hasSimulated && (
                     <option value="simulated_accepted">

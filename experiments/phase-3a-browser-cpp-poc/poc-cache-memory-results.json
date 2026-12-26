@@ -1,0 +1,95 @@
+{
+  "hostCachedColdLoad": {
+    "fetchMs": 207,
+    "initMs": 693,
+    "totalMs": 977,
+    "ok": true,
+    "wireBytes": 29073561,
+    "wireMiB": 27.73,
+    "reqCount": 6
+  },
+  "hostCachedWarmReload": {
+    "fetchMs": 102,
+    "initMs": 819,
+    "totalMs": 1030,
+    "ok": true,
+    "wireBytes": 0,
+    "wireMiB": 0,
+    "reqCount": 0,
+    "zeroNetworkBytesOnReload": true
+  },
+  "zeroNetworkSandboxCsp": {
+    "connectSrcNoneBlocksSameOrigin": true,
+    "connectSrcNoneBlocksExternal": true
+  },
+  "chromeProcessMemoryMB": {
+    "beforeInit": {
+      "count": 12,
+      "totalWorkingSetMB": 499.1,
+      "totalPrivateMB": 204.5,
+      "maxSingleProcessMB": 127.8
+    },
+    "afterInit": {
+      "count": 12,
+      "totalWorkingSetMB": 969.4,
+      "totalPrivateMB": 674.6,
+      "maxSingleProcessMB": 465.6
+    },
+    "afterFirstCompile": {
+      "count": 15,
+      "totalWorkingSetMB": 1233.9,
+      "totalPrivateMB": 850.1,
+      "maxSingleProcessMB": 514.1
+    },
+    "afterBombs": {
+      "count": 17,
+      "totalWorkingSetMB": 1128.9,
+      "totalPrivateMB": 759.8,
+      "maxSingleProcessMB": 481.2
+    }
+  },
+  "sampleRun": {
+    "type": "result",
+    "requestId": "r-3",
+    "compiled": true,
+    "compileMs": 4902,
+    "runMs": 14,
+    "exitCode": 0,
+    "stdout": "1.41\n",
+    "stderr": "",
+    "trap": null,
+    "__sandbox": true
+  },
+  "resourceLimitProbes": {
+    "memBomb512": {
+      "type": "result",
+      "requestId": "r-4",
+      "compiled": true,
+      "compileMs": 2943,
+      "runMs": 8,
+      "exitCode": 0,
+      "stdout": "ALLOC_OK\n",
+      "stderr": "",
+      "trap": null,
+      "__sandbox": true
+    },
+    "memBomb2G": {
+      "type": "result",
+      "requestId": "r-5",
+      "compiled": true,
+      "compileMs": 2681,
+      "runMs": 4,
+      "exitCode": 0,
+      "stdout": "ALLOC_OK\n",
+      "stderr": "",
+      "trap": null,
+      "__sandbox": true
+    },
+    "stackOverflowProbe": {
+      "__sandbox": true,
+      "type": "timeout",
+      "requestId": "r-6"
+    },
+    "recoveredCleanly": true
+  }
+}

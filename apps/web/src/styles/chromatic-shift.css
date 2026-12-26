@@ -1,0 +1,233 @@
+/* Phase 07.5A — Chromatic Shift Atmospheric Theme Interpolation */
+
+/* Register Cherry Protocol color tokens with CSS @property so gradients, SVG fills,
+   box-shadows, and color-mix() expressions smoothly interpolate as one atmosphere. */
+@property --color-base {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #210f18;
+}
+@property --color-surface {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #3a1d2b;
+}
+@property --color-secondary {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #482437;
+}
+@property --color-accent {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #ff5277;
+}
+@property --color-ink {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #fce8e5;
+}
+@property --color-muted {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #c29ba9;
+}
+@property --color-button {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #210f18;
+}
+@property --color-hover {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #ff7693;
+}
+@property --color-border {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #563043;
+}
+@property --color-editor {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #170b12;
+}
+@property --color-success {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #87e3ba;
+}
+@property --color-danger {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #ff93a1;
+}
+@property --color-warning {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #ffc08a;
+}
+@property --color-function {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #98cfee;
+}
+@property --sky-cloud {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #5c293c;
+}
+@property --sky-back {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #713047;
+}
+@property --sky-front {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #401d2d;
+}
+@property --sky-near {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #170b12;
+}
+@property --sun {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #ff5277;
+}
+@property --bot {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #ff5277;
+}
+@property --leaf {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #8fdbad;
+}
+@property --overlay {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #170b12c9;
+}
+
+:root {
+  --chromatic-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --chromatic-atmosphere: 620ms;
+  --chromatic-surface: 580ms;
+  --chromatic-ink: 520ms;
+}
+
+/* Smoothly interpolate all semantic color tokens on root strictly during an explicit switch.
+   Because every Cherry Protocol surface, text, border, SVG, and gradient reads these
+   @property-registered color tokens, interpolating them on `html` keeps the entire page
+   in exact single-pass phase without cascading transition lag or contrast dips. */
+html[data-theme-shifting="true"] {
+  transition:
+    --color-base var(--chromatic-atmosphere) var(--chromatic-ease),
+    --color-surface var(--chromatic-surface) var(--chromatic-ease),
+    --color-secondary var(--chromatic-surface) var(--chromatic-ease),
+    --color-accent var(--chromatic-ink) var(--chromatic-ease),
+    --color-ink var(--chromatic-ink) var(--chromatic-ease),
+    --color-muted var(--chromatic-ink) var(--chromatic-ease),
+    --color-button var(--chromatic-ink) var(--chromatic-ease),
+    --color-hover var(--chromatic-ink) var(--chromatic-ease),
+    --color-border var(--chromatic-surface) var(--chromatic-ease),
+    --color-editor var(--chromatic-surface) var(--chromatic-ease),
+    --color-success var(--chromatic-ink) var(--chromatic-ease),
+    --color-danger var(--chromatic-ink) var(--chromatic-ease),
+    --color-warning var(--chromatic-ink) var(--chromatic-ease),
+    --color-function var(--chromatic-ink) var(--chromatic-ease),
+    --sky-cloud var(--chromatic-atmosphere) var(--chromatic-ease),
+    --sky-back var(--chromatic-atmosphere) var(--chromatic-ease),
+    --sky-front var(--chromatic-atmosphere) var(--chromatic-ease),
+    --sky-near var(--chromatic-atmosphere) var(--chromatic-ease),
+    --sun var(--chromatic-atmosphere) var(--chromatic-ease),
+    --bot var(--chromatic-ink) var(--chromatic-ease),
+    --leaf var(--chromatic-ink) var(--chromatic-ease),
+    --overlay var(--chromatic-surface) var(--chromatic-ease);
+}
+
+/* Smoothly interpolate non-token visual properties (logo filter and elevation shadows). */
+html[data-theme-shifting="true"] .logo img {
+  transition: filter var(--chromatic-atmosphere) var(--chromatic-ease);
+}
+
+html[data-theme-shifting="true"] :is(header, dialog, .match-shell, .mode) {
+  transition: box-shadow var(--chromatic-surface) var(--chromatic-ease);
+}
+
+/* Subtle animated Sun <-> Moon icon transformation in the theme toggle button. */
+.theme-toggle {
+  position: relative;
+  overflow: hidden;
+}
+
+.theme-icon-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+}
+
+.theme-icon-sun,
+.theme-icon-moon {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  transition:
+    opacity 460ms var(--chromatic-ease),
+    transform 540ms var(--chromatic-ease);
+  will-change: transform, opacity;
+}
+
+.theme-icon-sun {
+  opacity: 1;
+  transform: rotate(0deg) scale(1);
+}
+
+.theme-icon-moon {
+  opacity: 0;
+  transform: rotate(-80deg) scale(0.42);
+}
+
+[data-theme="light"] .theme-icon-sun {
+  opacity: 0;
+  transform: rotate(80deg) scale(0.42);
+}
+
+[data-theme="light"] .theme-icon-moon {
+  opacity: 1;
+  transform: rotate(0deg) scale(1);
+}
+
+.theme-toggle:hover .theme-icon-stage {
+  transform: rotate(18deg);
+  transition: transform 240ms var(--chromatic-ease);
+}
+
+.theme-label-dark,
+[data-theme="light"] .theme-label-light {
+  display: none;
+}
+
+[data-theme="light"] .theme-label-dark {
+  display: inline;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme-shifting="true"],
+  html[data-theme-shifting="true"] *,
+  .theme-icon-sun,
+  .theme-icon-moon,
+  .theme-toggle:hover .theme-icon-stage {
+    transition: none !important;
+  }
+  .theme-toggle:hover .theme-icon-stage {
+    transform: none;
+  }
+}

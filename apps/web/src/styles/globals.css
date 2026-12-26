@@ -9,6 +9,10 @@
 @import "./rooms.css";
 @import "./practice.css";
 @import "./arena.css";
+@import "./singularity.css";
+@import "./analytics.css";
+@import "./lenis.css";
+@import "./chromatic-shift.css";
 
 @theme static {
   --color-base: #210f18;
@@ -313,19 +317,6 @@ header.scrolled {
 }
 .theme-toggle {
   border: 1px solid var(--color-border);
-}
-.theme-toggle svg {
-  transition: transform var(--modal) var(--ease-out);
-}
-.theme-toggle:hover svg {
-  transform: rotate(30deg);
-}
-.to-dark,
-[data-theme="light"] .to-light {
-  display: none;
-}
-[data-theme="light"] .to-dark {
-  display: block;
 }
 .navbar {
   height: 100%;

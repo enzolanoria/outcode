@@ -71,9 +71,36 @@ function parseHttpOrigin(rawUrl: string | undefined): string | null {
   }
 }
 
+function isHttpsOriginUrl(rawUrl: string | undefined): boolean {
+  const trimmed = rawUrl?.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" && parsed.origin === trimmed.replace(/\/$/, "");
+  } catch {
+    return false;
+  }
+}
+
+function getNormalizedDeploymentMode(
+  env: Record<string, string | undefined>,
+): "local_dev" | "online_practice" | "lan_multiplayer" | "invalid" {
+  const raw = env.OUTCODE_DEPLOYMENT_MODE?.trim().toLowerCase();
+  if (!raw) {
+    return env.VERCEL === "1" ? "invalid" : "local_dev";
+  }
+  if (raw === "local_dev" || raw === "online_practice" || raw === "lan_multiplayer") {
+    return raw;
+  }
+  return "invalid";
+}
+
 export function isWorkerMockAllowed(
   env: Record<string, string | undefined> = process.env,
 ): boolean {
+  const deploymentMode = getNormalizedDeploymentMode(env);
+  if (deploymentMode !== "local_dev") return false;
+
   const publicEnabled = (env.EXECUTION_PUBLIC_ENABLED ?? "false").trim().toLowerCase() === "true";
   if (publicEnabled) return false;
 
@@ -88,15 +115,21 @@ export function isWorkerMockAllowed(
 
 /**
  * Local Piston execution fails closed unless:
- * - EXECUTION_PUBLIC_ENABLED is strictly false (public execution remains blocked pending 06E.4+).
+ * - EXECUTION_PUBLIC_ENABLED is strictly false.
  * - PISTON_URL is a valid loopback endpoint (SSH tunnel to the isolated local VM) and
  *   PISTON_AUTH_TOKEN is at least 32 characters.
- * - BETTER_AUTH_URL is loopback (or unset in pure worker unit tests) and REALTIME_ALLOWED_ORIGINS
- *   is unset so a public deployment can never accidentally target a local VM.
+ * - Either:
+ *   - `local_dev`: BETTER_AUTH_URL is loopback (or unset in pure unit tests) and
+ *     REALTIME_ALLOWED_ORIGINS is unset; OR
+ *   - `lan_multiplayer`: BETTER_AUTH_URL is an HTTPS origin (plain HTTP LAN fails closed)
+ *     and any REALTIME_ALLOWED_ORIGINS entries are HTTPS.
  */
 export function isWorkerLocalPistonAllowed(
   env: Record<string, string | undefined> = process.env,
 ): boolean {
+  const deploymentMode = getNormalizedDeploymentMode(env);
+  if (deploymentMode !== "local_dev" && deploymentMode !== "lan_multiplayer") return false;
+
   const publicEnabled = (env.EXECUTION_PUBLIC_ENABLED ?? "false").trim().toLowerCase() === "true";
   if (publicEnabled) return false;
 
@@ -105,6 +138,19 @@ export function isWorkerLocalPistonAllowed(
 
   const token = (env.PISTON_AUTH_TOKEN ?? "").trim();
   if (token.length < 32) return false;
+
+  if (deploymentMode === "lan_multiplayer") {
+    if (!isHttpsOriginUrl(env.BETTER_AUTH_URL)) return false;
+    const extra = env.REALTIME_ALLOWED_ORIGINS?.trim();
+    if (extra) {
+      const entries = extra
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (entries.some((entry) => !isHttpsOriginUrl(entry))) return false;
+    }
+    return true;
+  }
 
   if (env.REALTIME_ALLOWED_ORIGINS?.trim()) return false;
   if (env.BETTER_AUTH_URL?.trim() && !isLoopbackHttpUrl(env.BETTER_AUTH_URL)) return false;

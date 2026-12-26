@@ -15,9 +15,10 @@ model User {
   image         String?
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
-  sessions      Session[]
-  accounts      Account[]
-  playerProfile PlayerProfile?
+  sessions        Session[]
+  accounts        Account[]
+  playerProfile   PlayerProfile?
+  lanAuthHandoffs LanAuthHandoff[]
 
   @@map("user")
 }
@@ -110,9 +111,10 @@ model PlayerProfile {
   hostedRooms        Room[]
   roomMemberships    RoomMember[]
   matchParticipants  MatchParticipant[]
-  codeDrafts         CodeDraft[]
-  submissions        Submission[]
-  integrityEvents    IntegrityEvent[]
+  codeDrafts            CodeDraft[]
+  submissions           Submission[]
+  integrityEvents       IntegrityEvent[]
+  browserPracticeChecks BrowserPracticeCheck[]
 
   @@map("player_profile")
 }
@@ -312,8 +314,9 @@ model Problem {
   unlockedBy      ProblemPrerequisite[]   @relation("ProblemIsPrerequisiteFor")
   drafts          CodeDraft[]
   submissions     Submission[]
-  matchProblems   MatchProblem[]
-  integrityEvents IntegrityEvent[]
+  matchProblems         MatchProblem[]
+  integrityEvents       IntegrityEvent[]
+  browserPracticeChecks BrowserPracticeCheck[]
 
   @@index([isPublished, difficulty])
   @@map("problem")
@@ -597,4 +600,87 @@ model MatchProblem {
   @@unique([matchId, problemId])
   @@index([matchId, slotIndex])
   @@map("match_problem")
+}
+
+model VisitorCounter {
+  environment String   @id
+  totalVisits BigInt   @default(0)
+  updatedAt   DateTime @updatedAt
+
+  @@map("visitor_counter")
+}
+
+model VisitorDailyStat {
+  environment String
+  dayDate     String
+  visits      Int      @default(0)
+  updatedAt   DateTime @updatedAt
+
+  @@id([environment, dayDate])
+  @@index([environment, dayDate])
+  @@map("visitor_daily_stat")
+}
+
+model VisitorSession {
+  environment String
+  tokenHash   String
+  dayDate     String
+  createdAt   DateTime @default(now())
+  expiresAt   DateTime
+
+  @@id([environment, tokenHash])
+  @@index([expiresAt])
+  @@map("visitor_session")
+}
+
+model VisitorRateLimit {
+  bucketKey    String   @id
+  count        Int      @default(1)
+  windowEndsAt DateTime
+
+  @@index([windowEndsAt])
+  @@map("visitor_rate_limit")
+}
+
+model RateLimit {
+  id          String @id
+  key         String @unique
+  count       Int
+  lastRequest BigInt
+
+  @@map("rate_limit")
+}
+
+model BrowserPracticeCheck {
+  id              String   @id @default(uuid())
+  userId          String
+  problemId       String
+  language        Language
+  publicPassed    Int
+  publicTotal     Int
+  allPublicPassed Boolean
+  checkedAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  player  PlayerProfile @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  problem Problem       @relation(fields: [problemId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, problemId, language])
+  @@index([userId, allPublicPassed])
+  @@map("browser_practice_check")
+}
+
+model LanAuthHandoff {
+  id         String    @id @default(cuid())
+  codeHash   String    @unique
+  userId     String
+  createdAt  DateTime  @default(now())
+  expiresAt  DateTime
+  consumedAt DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([expiresAt])
+  @@map("lan_auth_handoff")
 }

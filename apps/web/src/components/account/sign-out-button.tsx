@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/primitives";
 import { authClient } from "@/lib/auth-client";
+import { suppressNextSingularityOnce } from "@/lib/branding/singularity";
 import { clearAllLocalDrafts } from "@/lib/execution/draft-storage";
 
 export function SignOutButton({ className }: { className?: string }) {
@@ -26,6 +27,7 @@ export function SignOutButton({ className }: { className?: string }) {
       // Always purge locally cached code drafts on sign-out for shared-browser privacy.
       clearAllLocalDrafts();
       window.dispatchEvent(new Event("outcode:signed-out"));
+      suppressNextSingularityOnce();
       window.location.assign("/");
     } catch {
       setError(true);

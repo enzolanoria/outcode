@@ -1,3 +1,4 @@
+import { isMultiplayerEnabled } from "@/config/deployment";
 import { getPrisma } from "@/lib/db";
 import { matchRateLimiter } from "@/lib/matches/rate-limit";
 import { getAuthorizedMatchSnapshot } from "@/lib/matches/service";
@@ -16,6 +17,15 @@ function jsonResponse(body: unknown, status: number, extraHeaders?: Record<strin
 }
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  if (!isMultiplayerEnabled()) {
+    return jsonResponse(
+      {
+        status: "lan_only",
+        error: "Competitive matches are only available on the local LAN multiplayer host.",
+      },
+      503,
+    );
+  }
   const session = await getSession();
   if (!session) return jsonResponse({ status: "unauthorized" }, 401);
 

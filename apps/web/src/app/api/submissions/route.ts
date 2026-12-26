@@ -1,4 +1,4 @@
-import { resolveAllowedRealtimeOrigins } from "@outcode/realtime-contracts/tickets";
+import { isAllowedDeploymentOrigin, isMultiplayerEnabled } from "@/config/deployment";
 import { getPrisma } from "@/lib/db";
 import { submissionRateLimiter } from "@/lib/execution/rate-limit";
 import { createSubmissionAndEnqueueJob, listAuthorizedSubmissions } from "@/lib/execution/service";
@@ -22,16 +22,19 @@ function jsonResponse(body: unknown, status: number, extraHeaders?: Record<strin
 }
 
 function isAllowedRequestOrigin(request: Request): boolean {
-  const origin = request.headers.get("origin");
-  if (!origin) return false;
-  const allowed = resolveAllowedRealtimeOrigins({
-    baseUrl: process.env.BETTER_AUTH_URL,
-    configuredOrigins: process.env.REALTIME_ALLOWED_ORIGINS,
-  });
-  return allowed.includes(origin);
+  return isAllowedDeploymentOrigin(request.headers.get("origin"));
 }
 
 export async function POST(request: Request) {
+  if (!isMultiplayerEnabled()) {
+    return jsonResponse(
+      {
+        status: "execution_disabled",
+        error: "Server-side code execution is disabled on Outcode Online Practice.",
+      },
+      503,
+    );
+  }
   if (!isAllowedRequestOrigin(request)) {
     return jsonResponse({ status: "forbidden_origin" }, 403);
   }

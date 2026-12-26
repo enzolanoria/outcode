@@ -11,6 +11,12 @@ next-env.d.ts
 .env*
 !.env.example
 !.env.*.example
+apps/web/.env.lan
+.vercel/
+infra/lan/Caddyfile
+infra/lan/*.key
+infra/lan/*.pem
+infra/lan/*.pfx
 *.log
 *.tmp
 *.swp
@@ -20,4 +26,13 @@ next-env.d.ts
 Thumbs.db
 .taste-skill/
 apps/web/src/generated/prisma/
+apps/web/src/generated/browser-assets.ts
+apps/web/public/clang/
+apps/web/public/pyodide/
 apps/web/storage/avatars/
+experiments/**/node_modules/
+experiments/**/cc101-public.json
+experiments/**/cc101-solvers-ref.txt
+experiments/**/*.wasm
+experiments/**/*.wasm.gz
+experiments/**/*.tar.gz

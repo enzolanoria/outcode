@@ -4,6 +4,7 @@ import { useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, CircleAlert, Eye, EyeOff } from "lucide-react";
 import { Button, ButtonLink, IconButton } from "@/components/ui/primitives";
 import { authClient } from "@/lib/auth-client";
+import { suppressNextSingularityOnce } from "@/lib/branding/singularity";
 import { assessPassword, credentialsSchema, registrationPasswordError } from "@/config/password";
 
 function PasswordField({
@@ -126,7 +127,10 @@ export function AuthForm({ register = false }: { register?: boolean }) {
         setPassword("");
         setConfirmation("");
         setComplete(true);
-      } else window.location.assign("/dashboard");
+      } else {
+        suppressNextSingularityOnce();
+        window.location.assign("/dashboard");
+      }
     } catch {
       setError("Something went wrong. Please try again.");
     } finally {

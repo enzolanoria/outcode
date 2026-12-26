@@ -1,0 +1,9 @@
+{
+  "name": "outcode-phase-3a-browser-cpp-poc",
+  "private": true,
+  "type": "module",
+  "description": "Isolated, reversible Phase 3A proof of concept validating browser-based C++17 WASM execution against all 73 CC101 problems (public test cases only).",
+  "dependencies": {
+    "@live-codes/clang-wasm": "latest"
+  }
+}

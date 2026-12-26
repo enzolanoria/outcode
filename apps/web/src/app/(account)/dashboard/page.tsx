@@ -15,6 +15,7 @@ import { ProfileAvatar } from "@/components/account/profile-avatar";
 import { getRoomModeMeta, ROOM_STATUS_LABELS } from "@/components/rooms/room-helpers";
 import { ButtonLink, Container, Eyebrow } from "@/components/ui/primitives";
 import { modes } from "@/config/content";
+import { isMultiplayerEnabled } from "@/config/deployment";
 import { skills, languages } from "@/config/profile";
 import { getPrisma } from "@/lib/db";
 import { listPublishedProblemsForUser } from "@/lib/execution/problems";
@@ -26,8 +27,9 @@ export const metadata: Metadata = { title: "Dashboard | outcode" };
 export default async function DashboardPage() {
   const profile = await requireProfile();
   const prisma = getPrisma();
+  const multiplayerEnabled = isMultiplayerEnabled();
   const [activeRoom, practiceProblems] = await Promise.all([
-    getActiveRoomForUser(prisma, profile.userId),
+    multiplayerEnabled ? getActiveRoomForUser(prisma, profile.userId) : Promise.resolve(null),
     listPublishedProblemsForUser(prisma, profile.userId),
   ]);
   const activeMode = activeRoom ? getRoomModeMeta(activeRoom.mode) : null;
@@ -135,11 +137,31 @@ export default async function DashboardPage() {
               <Users aria-hidden="true" size={24} />
             </span>
             <span className="dashboard-status">
-              {activeRoom ? `Active room · ${activeRoom.formattedCode}` : "Private lobbies"}
+              {!multiplayerEnabled
+                ? "Local LAN host"
+                : activeRoom
+                  ? `Active room · ${activeRoom.formattedCode}`
+                  : "Private lobbies"}
             </span>
           </div>
 
-          {activeRoom && activeMode ? (
+          {!multiplayerEnabled ? (
+            <>
+              <div>
+                <h2 id="rooms-heading">LAN multiplayer matches</h2>
+                <p>
+                  Live Code Rush rooms run on the local LAN multiplayer host with isolated sandbox
+                  grading. Generate a 60-second one-time code to sign in on the host PC over HTTPS
+                  without typing your password there.
+                </p>
+              </div>
+              <div className="room-action-row">
+                <ButtonLink href="/lan-connect">
+                  Connect to a LAN match <ArrowUpRight aria-hidden="true" />
+                </ButtonLink>
+              </div>
+            </>
+          ) : activeRoom && activeMode ? (
             <>
               <div className="dashboard-rooms-body">
                 <div>

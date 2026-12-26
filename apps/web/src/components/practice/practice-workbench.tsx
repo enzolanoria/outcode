@@ -42,7 +42,11 @@ import {
 import { SignOutButton } from "@/components/account/sign-out-button";
 import { Dialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/primitives";
+import { copyTextWithFallback } from "@/lib/clipboard";
+import { toggleChromaticTheme } from "@/lib/theme/chromatic-shift";
 import {
+  BROWSER_NOTE,
+  BROWSER_LABELS,
   EXECUTION_LIMITS,
   LANGUAGE_EXECUTION_SPECS,
   type CodeDraftSnapshot,
@@ -52,6 +56,9 @@ import {
   type SubmissionListItem,
   type SubmissionSnapshot,
 } from "@/config/execution";
+import type { BrowserRunner, BrowserResult } from "@/lib/execution/browser-runner";
+import { CompletionStatusBadge } from "./practice-badges";
+import { BrowserResults } from "./browser-results";
 import { useCodeDrafts } from "@/hooks/use-code-drafts";
 import { extractSubmissionDiagnostics, type EditorDiagnostic } from "@/lib/execution/diagnostics";
 import {
@@ -216,6 +223,7 @@ export function PracticeWorkbench({
   initialLanguage,
   initialDrafts,
   initialSubmissions,
+  initialChecks,
   executionAvailability,
 }: {
   userId: string;
@@ -223,6 +231,7 @@ export function PracticeWorkbench({
   initialLanguage: ExecutionLanguage;
   initialDrafts: CodeDraftSnapshot[];
   initialSubmissions: SubmissionListItem[];
+  initialChecks: { language: string; publicPassed: number; publicTotal: number }[];
   executionAvailability: ExecutionAvailabilityInfo;
 }) {
   const [language, setLanguage] = useState<ExecutionLanguage>(initialLanguage);
@@ -274,6 +283,19 @@ export function PracticeWorkbench({
   const [selectedCaseIndex, setSelectedCaseIndex] = useState<number>(0);
   const [useCustomInput, setUseCustomInput] = useState(false);
   const [customInput, setCustomInput] = useState(problem.publicTestCases[0]?.input ?? "");
+
+  const browser = executionAvailability.mode === "browser";
+  const [checks, setChecks] = useState(initialChecks);
+  const runner = useRef<BrowserRunner | null>(null);
+  const [browserResult, setBrowserResult] = useState<BrowserResult | null>(null);
+  const [progress, setProgress] = useState("");
+  useEffect(
+    () => () => {
+      runner.current?.dispose();
+      runner.current = null;
+    },
+    [],
+  );
 
   // Submission execution & realtime state.
   const [submissions, setSubmissions] = useState<SubmissionListItem[]>(initialSubmissions);
@@ -417,14 +439,7 @@ export function PracticeWorkbench({
   }, []);
 
   function toggleTheme() {
-    const root = document.documentElement;
-    const nextTheme = root.dataset.theme === "light" ? "dark" : "light";
-    root.dataset.theme = nextTheme;
-    try {
-      window.localStorage.setItem("outcode-theme", nextTheme);
-    } catch {
-      // Keep workspace usable when browser storage is blocked.
-    }
+    toggleChromaticTheme();
   }
 
   async function handleToggleNativeFullscreen() {
@@ -485,16 +500,13 @@ export function PracticeWorkbench({
   }
 
   async function handleCopySubmissionSnapshot(submission: SubmissionSnapshot) {
-    try {
-      await navigator.clipboard.writeText(submission.sourceCode);
-      setCopiedSnapshotId(submission.id);
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = setTimeout(() => {
-        setCopiedSnapshotId((prev) => (prev === submission.id ? null : prev));
-      }, 2000);
-    } catch {
-      // Clipboard blocked in restricted context; read-only code block remains selectable.
-    }
+    const copied = await copyTextWithFallback(submission.sourceCode);
+    if (!copied) return;
+    setCopiedSnapshotId(submission.id);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => {
+      setCopiedSnapshotId((prev) => (prev === submission.id ? null : prev));
+    }, 2000);
   }
 
   function handleRequestLoadSnapshot(submission: SubmissionSnapshot) {
@@ -640,6 +652,56 @@ export function PracticeWorkbench({
       if (editorFocusMode) setEditorFocusMode(false);
       if (layoutRef.current.outputCollapsed) updateLayout({ outputCollapsed: false });
 
+      if (browser) {
+        setActiveSubmission(null);
+        setBrowserResult(null);
+        setProgress("Starting browser sandbox…");
+        try {
+          const { BrowserRunner } = await import("@/lib/execution/browser-runner");
+          runner.current ??= new BrowserRunner();
+          const result = await runner.current.run(
+            problem,
+            activeLang,
+            sourceCode,
+            kind === "submit" ? null : useCustomInput ? customInput : selectedCaseIndex,
+            setProgress,
+          );
+          setBrowserResult(result);
+          setProgress(result.check ? "Saving check…" : "");
+          if (result.check) {
+            const response = await fetch("/api/practice/browser-check", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                problemSlug: problem.slug,
+                language: activeLang,
+                publicPassed: result.passed,
+              }),
+              signal: AbortSignal.timeout(15000),
+            });
+            const data = await response.json();
+            const saved =
+              response.ok && data.status === "saved" && data.check?.publicTotal === result.total;
+            if (saved)
+              setChecks((prev) => [data.check, ...prev.filter((c) => c.language !== activeLang)]);
+            setProgress(
+              saved
+                ? "Check saved"
+                : response.status === 429
+                  ? "Not saved · Try again in a minute"
+                  : "Check not saved · Refresh and try again",
+            );
+          }
+        } catch {
+          setProgress("");
+          setActionError(
+            "Could not finish the browser run or save the check. Check your connection, input size and available browser memory.",
+          );
+        } finally {
+          setPendingAction(null);
+        }
+        return;
+      }
       try {
         const clientRequestId =
           typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
@@ -689,7 +751,9 @@ export function PracticeWorkbench({
       customInput,
       editorFocusMode,
       executionAvailability,
-      problem.slug,
+      problem,
+      browser,
+      selectedCaseIndex,
       trackSubmissionLive,
       updateLayout,
       upsertSubmissionHistory,
@@ -846,18 +910,39 @@ export function PracticeWorkbench({
             <select
               aria-label="Programming language"
               value={language}
-              disabled={problem.supportedLanguages.length <= 1}
+              disabled={
+                problem.supportedLanguages.length <= 1 || (browser && activeExecutionInFlight)
+              }
               onChange={(e) => handleLanguageChange(e.target.value as ExecutionLanguage)}
             >
               {problem.supportedLanguages.map((lang) => (
                 <option key={lang} value={lang}>
-                  {LANGUAGE_EXECUTION_SPECS[lang].label}
+                  {browser ? BROWSER_LABELS[lang] : LANGUAGE_EXECUTION_SPECS[lang].label}
                 </option>
               ))}
             </select>
           </label>
 
-          {!executionAvailability.enabled ? (
+          {browser ? (
+            <div ref={execStatusWrapRef} className="practice-ws-popover-wrap">
+              <button
+                type="button"
+                className="practice-ws-status-pill"
+                aria-label="Browser practice limits"
+                aria-expanded={execInfoOpen}
+                onClick={() => setExecInfoOpen((o) => !o)}
+              >
+                <Info size={13} aria-hidden="true" />
+                <span>Browser</span>
+              </button>
+              {execInfoOpen && (
+                <div className="practice-ws-popover practice-ws-popover--info" role="status">
+                  <strong>Public tests only</strong>
+                  <p>{BROWSER_NOTE}</p>
+                </div>
+              )}
+            </div>
+          ) : !executionAvailability.enabled ? (
             <div ref={execStatusWrapRef} className="practice-ws-popover-wrap">
               <button
                 type="button"
@@ -921,7 +1006,15 @@ export function PracticeWorkbench({
               onClick={() => void executeCode("submit")}
             >
               <Send size={14} aria-hidden="true" />
-              <span>{pendingAction === "submit" ? "Submitting…" : "Submit"}</span>
+              <span>
+                {browser
+                  ? pendingAction === "submit"
+                    ? "Checking…"
+                    : "Check"
+                  : pendingAction === "submit"
+                    ? "Submitting…"
+                    : "Submit"}
+              </span>
             </Button>
           </div>
 
@@ -1104,8 +1197,8 @@ export function PracticeWorkbench({
                   <div className="practice-settings-shortcuts">
                     <span>
                       <code>Ctrl/Cmd+S</code> Save · <code>Ctrl/Cmd+Enter</code> Run ·{" "}
-                      <code>Ctrl/Cmd+Shift+Enter</code> Submit · <code>Ctrl+Shift+M</code> Tab focus
-                      · <code>Esc</code> Exit focus/fullscreen
+                      <code>Ctrl/Cmd+Shift+Enter</code> {browser ? "Check" : "Submit"} ·{" "}
+                      <code>Ctrl+Shift+M</code> Tab focus · <code>Esc</code> Exit focus/fullscreen
                     </span>
                   </div>
 
@@ -1172,6 +1265,7 @@ export function PracticeWorkbench({
 
         <section className="practice-pane practice-pane--problem" aria-label="Problem description">
           <ProblemStatement
+            browser={browser}
             problem={problem}
             language={language}
             onCollapse={handleToggleDescriptionPanel}
@@ -1227,7 +1321,7 @@ export function PracticeWorkbench({
                   disabled={!dirty && currentRevision === null}
                   title={
                     dirty || currentRevision !== null
-                      ? `Reset ${LANGUAGE_EXECUTION_SPECS[language].label} draft to starter template`
+                      ? `Reset ${browser ? BROWSER_LABELS[language] : LANGUAGE_EXECUTION_SPECS[language].label} draft to starter template`
                       : "Code matches the starter template"
                   }
                   onClick={() => setResetDialogOpen(true)}
@@ -1350,6 +1444,7 @@ export function PracticeWorkbench({
 
             <div className="practice-editor-body">
               <MonacoCodeEditor
+                languageLabel={browser ? BROWSER_LABELS[language] : undefined}
                 language={language}
                 value={currentCode}
                 preferences={preferences}
@@ -1417,7 +1512,9 @@ export function PracticeWorkbench({
                 onClick={() => handleOpenOutputTab("history")}
               >
                 <History size={13} aria-hidden="true" />
-                Submissions ({submissions.length})
+                {browser
+                  ? "Checks (" + checks.length + ")"
+                  : "Submissions (" + submissions.length + ")"}
               </button>
 
               {transportMode && (
@@ -1458,6 +1555,7 @@ export function PracticeWorkbench({
             <div className="practice-output-body">
               {outputTab === "cases" && (
                 <div className="practice-cases-panel">
+                  {browser && <p className="practice-hidden-note">{BROWSER_NOTE}</p>}
                   <div className="practice-case-pills" role="group" aria-label="Select test case">
                     {problem.publicTestCases.map((tc, index) => (
                       <button
@@ -1485,9 +1583,7 @@ export function PracticeWorkbench({
 
                   {useCustomInput ? (
                     <div className="practice-custom-input">
-                      <label htmlFor="practice-custom-stdin">
-                        Custom stdin (used only by Run Code, never by Submit Code)
-                      </label>
+                      <label htmlFor="practice-custom-stdin">Custom stdin (Run only)</label>
                       <textarea
                         id="practice-custom-stdin"
                         rows={4}
@@ -1540,7 +1636,9 @@ export function PracticeWorkbench({
                     </div>
                   )}
 
-                  {activeSubmission ? (
+                  {browser && !activeSubmission ? (
+                    <BrowserResults result={browserResult} progress={progress} />
+                  ) : activeSubmission ? (
                     <div className="practice-result-card">
                       <div className="practice-result-head">
                         <div className="practice-result-badges">
@@ -1774,7 +1872,22 @@ export function PracticeWorkbench({
 
               {outputTab === "history" && (
                 <div className="practice-history-panel">
-                  {submissions.length === 0 ? (
+                  {browser ? (
+                    <div className="practice-case-results">
+                      <p>Latest browser check per language · Public tests only</p>
+                      {checks.length === 0 && <p>No saved checks yet.</p>}
+                      {checks.map((check) => (
+                        <article key={check.language} className="practice-case-result">
+                          <strong>{BROWSER_LABELS[check.language as ExecutionLanguage]}</strong> ·{" "}
+                          {check.publicPassed} / {check.publicTotal} passed{" "}
+                          {check.publicTotal === problem.publicTestCount &&
+                            check.publicPassed === check.publicTotal && (
+                              <CompletionStatusBadge status="browser_checked" />
+                            )}
+                        </article>
+                      ))}
+                    </div>
+                  ) : submissions.length === 0 ? (
                     <p className="practice-empty-results">
                       No submissions yet for {problem.title}.
                     </p>
@@ -1824,7 +1937,7 @@ export function PracticeWorkbench({
 
       {resetDialogOpen && (
         <Dialog
-          title={`Reset ${LANGUAGE_EXECUTION_SPECS[language].label} code?`}
+          title={`Reset ${browser ? BROWSER_LABELS[language] : LANGUAGE_EXECUTION_SPECS[language].label} code?`}
           descriptionId="reset-code-desc"
           onDismiss={() => {
             if (!resetPending) setResetDialogOpen(false);
@@ -1836,8 +1949,9 @@ export function PracticeWorkbench({
           }}
         >
           <p id="reset-code-desc">
-            This will replace your current {LANGUAGE_EXECUTION_SPECS[language].label} draft (both
-            locally and saved to your account) with the default starter template for{" "}
+            This will replace your current{" "}
+            {browser ? BROWSER_LABELS[language] : LANGUAGE_EXECUTION_SPECS[language].label} draft
+            (both locally and saved to your account) with the default starter template for{" "}
             <strong>{problem.title}</strong>. Your drafts in other languages and past submission
             snapshots will not be affected.
           </p>

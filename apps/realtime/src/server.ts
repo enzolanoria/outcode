@@ -48,15 +48,43 @@ function socketUserKey(userId: string): string {
   return `user:${userId}`;
 }
 
-function resolveClientIp(req: http.IncomingMessage): string {
-  return req.socket.remoteAddress || "unknown";
+const LOOPBACK_PEER_ADDRESSES = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+
+/**
+ * Resolves the client IP for rate limiting and per-IP connection caps.
+ * - Default (`trustProxyHops === 0`): uses `req.socket.remoteAddress` directly (zero header trust).
+ * - Opt-in (`trustProxyHops >= 1` behind local Caddy on loopback): honors `X-Forwarded-For`
+ *   ONLY when the immediate TCP peer is loopback, selecting from the right by `trustProxyHops`
+ *   so client-prepended spoofed IPs are ignored.
+ */
+export function resolveRealtimeClientIp(
+  req: http.IncomingMessage,
+  trustProxyHops: number = 0,
+): string {
+  const peerAddress = req.socket?.remoteAddress || "unknown";
+  if (trustProxyHops <= 0 || !LOOPBACK_PEER_ADDRESSES.has(peerAddress)) {
+    return peerAddress;
+  }
+
+  const rawHeader = req.headers["x-forwarded-for"];
+  const xff = Array.isArray(rawHeader) ? rawHeader.join(",") : rawHeader;
+  if (!xff) return peerAddress;
+
+  const hops = xff
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  if (hops.length === 0) return peerAddress;
+
+  const targetIndex = Math.max(0, hops.length - trustProxyHops);
+  return hops[targetIndex] || peerAddress;
 }
 
 export function createRealtimeServer(config: RealtimeServerConfig) {
   const allowedOriginSet = new Set(config.allowedOrigins);
   const pool = new pg.Pool({
     connectionString: config.databaseUrl,
-    max: 10,
+    max: config.pgPoolMax ?? 10,
   });
   const replayGuard = createTicketReplayGuard(config.replayGuardMaxEntries);
   const handshakeLimiter = createFixedWindowLimiter({
@@ -146,7 +174,7 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
         return;
       }
 
-      const ip = resolveClientIp(req);
+      const ip = resolveRealtimeClientIp(req, config.trustProxyHops ?? 0);
       if (activeAndPendingCount(socketsByIp, pendingSocketsByIp, ip) >= config.maxSocketsPerIp) {
         callback("Too many active connections", false);
         return;
@@ -383,7 +411,7 @@ export function createRealtimeServer(config: RealtimeServerConfig) {
         return;
       }
 
-      const clientIp = resolveClientIp(socket.request);
+      const clientIp = resolveRealtimeClientIp(socket.request, config.trustProxyHops ?? 0);
       // Reserve per-IP and per-user capacity atomically before awaiting DB authorization
       // so concurrent handshakes cannot bypass connection limits.
       if (

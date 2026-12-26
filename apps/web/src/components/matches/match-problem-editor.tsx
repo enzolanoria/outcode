@@ -40,6 +40,7 @@ import {
 } from "@/config/execution";
 import type { MatchProblemProgress, MatchProblemSnapshot, MatchStatus } from "@/config/matches";
 import { useCodeDrafts } from "@/hooks/use-code-drafts";
+import { copyTextWithFallback } from "@/lib/clipboard";
 import { extractSubmissionDiagnostics, type EditorDiagnostic } from "@/lib/execution/diagnostics";
 import {
   createSubmissionRealtimeClient,
@@ -459,16 +460,13 @@ export function MatchProblemEditor({
   }
 
   async function handleCopySubmissionSnapshot(submission: SubmissionSnapshot) {
-    try {
-      await navigator.clipboard.writeText(submission.sourceCode);
-      setCopiedSnapshotId(submission.id);
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = setTimeout(() => {
-        setCopiedSnapshotId((prev) => (prev === submission.id ? null : prev));
-      }, 2000);
-    } catch {
-      // Clipboard blocked in restricted context.
-    }
+    const copied = await copyTextWithFallback(submission.sourceCode);
+    if (!copied) return;
+    setCopiedSnapshotId(submission.id);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => {
+      setCopiedSnapshotId((prev) => (prev === submission.id ? null : prev));
+    }, 2000);
   }
 
   function startVerticalResize(event: React.PointerEvent<HTMLDivElement>) {

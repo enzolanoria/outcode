@@ -142,14 +142,40 @@ function isLoopbackUrl(rawUrl: string | null | undefined): boolean {
   }
 }
 
+function isHttpsOriginUrl(rawUrl: string | null | undefined): boolean {
+  if (!rawUrl) return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    return parsed.protocol === "https:" && parsed.origin === rawUrl.trim().replace(/\/$/, "");
+  } catch {
+    return false;
+  }
+}
+
+function getNormalizedDeploymentMode(
+  env: Record<string, string | undefined>,
+): "local_dev" | "online_practice" | "lan_multiplayer" | "invalid" {
+  const raw = env.OUTCODE_DEPLOYMENT_MODE?.trim().toLowerCase();
+  if (!raw) {
+    return env.VERCEL === "1" ? "invalid" : "local_dev";
+  }
+  if (raw === "local_dev" || raw === "online_practice" || raw === "lan_multiplayer") {
+    return raw;
+  }
+  return "invalid";
+}
+
 /**
- * Mock execution is strictly restricted to non-public development/test contexts.
- * In NODE_ENV=production it is rejected unless an explicit local loopback test harness flag is set
- * alongside a loopback BETTER_AUTH_URL.
+ * Mock execution is strictly restricted to non-public local development/test contexts.
+ * In online_practice, lan_multiplayer, invalid deployment modes, or NODE_ENV=production
+ * (without explicit loopback test opt-in), mock execution is rejected.
  */
 export function isMockExecutionAllowed(
   env: Record<string, string | undefined> = process.env,
 ): boolean {
+  const deploymentMode = getNormalizedDeploymentMode(env);
+  if (deploymentMode !== "local_dev") return false;
+
   const publicEnabled = (env.EXECUTION_PUBLIC_ENABLED ?? "false").trim().toLowerCase() === "true";
   if (publicEnabled) return false;
 
@@ -164,18 +190,38 @@ export function isMockExecutionAllowed(
 
 /**
  * Local Piston execution fails closed unless:
- * - EXECUTION_PUBLIC_ENABLED is strictly false (public execution stays blocked until 06E.4+ gate).
+ * - EXECUTION_PUBLIC_ENABLED is strictly false.
  * - PISTON_URL is a valid loopback URL (SSH tunnel to the isolated VM) and PISTON_AUTH_TOKEN >= 32 chars.
- * - BETTER_AUTH_URL is loopback and REALTIME_ALLOWED_ORIGINS is unset (never enables on public hosts).
+ * - Either:
+ *   - `local_dev`: BETTER_AUTH_URL is loopback and REALTIME_ALLOWED_ORIGINS is unset; OR
+ *   - `lan_multiplayer`: BETTER_AUTH_URL is an HTTPS origin (plain HTTP LAN fails closed)
+ *     and every configured REALTIME_ALLOWED_ORIGINS entry (if any) is HTTPS.
  */
 export function isLocalPistonExecutionAllowed(
   env: Record<string, string | undefined> = process.env,
 ): boolean {
+  const deploymentMode = getNormalizedDeploymentMode(env);
+  if (deploymentMode !== "local_dev" && deploymentMode !== "lan_multiplayer") return false;
+
   const config = resolveExecutionEngineConfig(env);
   if (config.mode !== "piston") return false;
   if (config.publicExecutionEnabled) return false;
   if (!config.pistonUrl || !isLoopbackUrl(config.pistonUrl)) return false;
   if (!config.hasPistonAuthToken) return false;
+
+  if (deploymentMode === "lan_multiplayer") {
+    if (!isHttpsOriginUrl(env.BETTER_AUTH_URL)) return false;
+    const extra = env.REALTIME_ALLOWED_ORIGINS?.trim();
+    if (extra) {
+      const entries = extra
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (entries.some((entry) => !isHttpsOriginUrl(entry))) return false;
+    }
+    return true;
+  }
+
   if (env.REALTIME_ALLOWED_ORIGINS?.trim()) return false;
   return isLoopbackUrl(env.BETTER_AUTH_URL);
 }

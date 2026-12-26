@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { PracticeLibrary } from "@/components/practice/practice-library";
 import { Container, Eyebrow } from "@/components/ui/primitives";
 import { getPrisma } from "@/lib/db";
-import { resolveSubmissionExecutionAvailability } from "@/lib/execution/engine";
+import { practiceAvailability } from "@/lib/execution/practice-availability";
 import { getPracticeLibraryForUser } from "@/lib/execution/problems";
 import { requireProfile } from "@/lib/session";
 
@@ -13,21 +13,7 @@ export const metadata: Metadata = { title: "Practice | outcode" };
 export default async function PracticePage() {
   const profile = await requireProfile();
   const library = await getPracticeLibraryForUser(getPrisma(), profile.userId);
-  const availability = resolveSubmissionExecutionAvailability();
-
-  const executionAvailability = availability.enabled
-    ? {
-        enabled: true,
-        mode: availability.mode,
-        isSimulated: availability.isSimulated,
-        message: "Mock execution active for local development.",
-      }
-    : {
-        enabled: false,
-        mode: "disabled" as const,
-        isSimulated: false,
-        message: availability.message,
-      };
+  const executionAvailability = practiceAvailability();
 
   return (
     <main id="main" className="practice-page">

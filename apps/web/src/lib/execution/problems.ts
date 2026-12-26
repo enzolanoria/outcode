@@ -1,4 +1,5 @@
 import "server-only";
+import { getDeploymentMode } from "@/config/deployment";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import {
   EXECUTION_LANGUAGES,
@@ -18,16 +19,18 @@ import {
 } from "@/config/execution";
 import { computeRecommendedNextSlugs } from "./workbench-state";
 
-function isSimulatedEvaluationConfig(evaluationConfig: Prisma.JsonValue): boolean {
+function evaluationKind(evaluationConfig: Prisma.JsonValue) {
   if (
     evaluationConfig &&
     typeof evaluationConfig === "object" &&
     !Array.isArray(evaluationConfig)
   ) {
     const obj = evaluationConfig as Record<string, unknown>;
-    return obj.isSimulated === true || obj.engineMode === "mock";
+    if (obj.isSimulated === true || obj.engineMode === "mock") return "simulated";
+    if (obj.isSimulated === false && (obj.engineMode === "piston" || obj.engineMode === "judge0"))
+      return "verified";
   }
-  return false;
+  return "unknown";
 }
 
 function normalizeSupportedLanguages(raw: readonly string[]): ExecutionLanguage[] {
@@ -129,6 +132,28 @@ function mapProblemMetadata(row: {
   };
 }
 
+async function loadHiddenCountsByRevision(
+  prisma: PrismaClient,
+  revisionIds: string[],
+): Promise<Map<string, number> | null> {
+  if (revisionIds.length === 0) return new Map();
+  try {
+    const rows = await prisma.$queryRaw<
+      Array<{ problemRevisionId: string; hiddenTestCount: number }>
+    >`SELECT "problemRevisionId", "hiddenTestCount" FROM "problem_revision_hidden_counts"`;
+    const allowed = new Set(revisionIds);
+    const map = new Map<string, number>();
+    for (const row of rows) {
+      if (allowed.has(row.problemRevisionId)) {
+        map.set(row.problemRevisionId, Number(row.hiddenTestCount) || 0);
+      }
+    }
+    return map;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Returns published problem summaries without ever exposing hidden test case contents.
  */
@@ -143,8 +168,10 @@ export async function listPublishedProblems(prisma: PrismaClient): Promise<Probl
       ...PROBLEM_METADATA_SELECT,
       activeRevision: {
         select: {
+          id: true,
           version: true,
           testCases: {
+            where: getDeploymentMode() === "online_practice" ? { isHidden: false } : undefined,
             select: { isHidden: true },
           },
         },
@@ -152,15 +179,25 @@ export async function listPublishedProblems(prisma: PrismaClient): Promise<Probl
     },
   });
 
+  const zeroHiddenRevisionIds = rows
+    .filter((row) => {
+      if (!row.activeRevision) return false;
+      return !row.activeRevision.testCases.some((tc) => tc.isHidden);
+    })
+    .map((row) => row.activeRevision!.id);
+  const hiddenCountMap = await loadHiddenCountsByRevision(prisma, zeroHiddenRevisionIds);
+
   const summaries: ProblemPublicSummary[] = [];
   for (const row of rows) {
     if (!row.activeRevision) continue;
     let publicTestCount = 0;
-    let hiddenTestCount = 0;
+    let directHiddenCount = 0;
     for (const tc of row.activeRevision.testCases) {
-      if (tc.isHidden) hiddenTestCount += 1;
+      if (tc.isHidden) directHiddenCount += 1;
       else publicTestCount += 1;
     }
+    const hiddenTestCount =
+      directHiddenCount > 0 ? directHiddenCount : (hiddenCountMap?.get(row.activeRevision.id) ?? 0);
     const meta = mapProblemMetadata(row);
     summaries.push({
       id: row.id,
@@ -184,7 +221,7 @@ export async function listPublishedProblemsForUser(
   prisma: PrismaClient,
   userId: string,
 ): Promise<PracticeProblemLibraryItem[]> {
-  const [summaries, userSubmissions] = await Promise.all([
+  const [summaries, userSubmissions, checks] = await Promise.all([
     listPublishedProblems(prisma),
     prisma.submission.findMany({
       where: {
@@ -198,7 +235,17 @@ export async function listPublishedProblemsForUser(
         evaluationConfig: true,
       },
     }),
+    getDeploymentMode() === "online_practice"
+      ? prisma.browserPracticeCheck.findMany({
+          where: { userId },
+          select: { problemId: true, allPublicPassed: true, publicTotal: true },
+        })
+      : [],
   ]);
+  const attempted = new Set(checks.map((c) => c.problemId));
+  const passed = new Map(
+    checks.filter((c) => c.allPublicPassed).map((c) => [c.problemId, c.publicTotal]),
+  );
 
   const byProblem = new Map<
     string,
@@ -213,9 +260,10 @@ export async function listPublishedProblemsForUser(
     }
     stats.count += 1;
     if (sub.status === "completed" && sub.verdict === "accepted") {
-      if (isSimulatedEvaluationConfig(sub.evaluationConfig)) {
+      const kind = evaluationKind(sub.evaluationConfig);
+      if (kind === "simulated") {
         stats.hasSimulatedAccepted = true;
-      } else {
+      } else if (kind === "verified") {
         stats.hasGenuineAccepted = true;
       }
     }
@@ -229,8 +277,13 @@ export async function listPublishedProblemsForUser(
       else if (stats.hasSimulatedAccepted) completionStatus = "simulated_accepted";
       else if (stats.count > 0) completionStatus = "attempted";
     }
+    const browserChecked = passed.get(summary.id) === summary.publicTestCount;
+    if (browserChecked && completionStatus !== "solved") completionStatus = "browser_checked";
+    else if (attempted.has(summary.id) && completionStatus === "unstarted")
+      completionStatus = "attempted";
     return {
       ...summary,
+      browserChecked,
       completionStatus,
       submissionCount: stats?.count ?? 0,
     };
@@ -407,12 +460,23 @@ export async function getPublishedProblemBySlug(
 
   if (!problem?.activeRevision) return null;
 
-  const hiddenTestCount = await prisma.problemTestCase.count({
-    where: {
-      problemRevisionId: problem.activeRevision.id,
-      isHidden: true,
-    },
-  });
+  const directHiddenCount =
+    getDeploymentMode() === "online_practice"
+      ? 0
+      : await prisma.problemTestCase.count({
+          where: {
+            problemRevisionId: problem.activeRevision.id,
+            isHidden: true,
+          },
+        });
+  const hiddenCountMap =
+    directHiddenCount === 0
+      ? await loadHiddenCountsByRevision(prisma, [problem.activeRevision.id])
+      : null;
+  const hiddenTestCount =
+    directHiddenCount > 0
+      ? directHiddenCount
+      : (hiddenCountMap?.get(problem.activeRevision.id) ?? 0);
 
   const starterCode = starterCodeSchema.parse(problem.activeRevision.starterCode);
   const meta = mapProblemMetadata(problem);

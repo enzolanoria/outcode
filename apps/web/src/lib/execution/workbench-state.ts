@@ -276,7 +276,11 @@ export function filterPracticeProblems(
     if (filters.language !== "all" && !problem.supportedLanguages.includes(filters.language)) {
       return false;
     }
-    if (filters.status !== "all" && problem.completionStatus !== filters.status) {
+    if (
+      filters.status !== "all" &&
+      problem.completionStatus !== filters.status &&
+      !(filters.status === "browser_checked" && problem.browserChecked)
+    ) {
       return false;
     }
     if (normalizedQuery) {

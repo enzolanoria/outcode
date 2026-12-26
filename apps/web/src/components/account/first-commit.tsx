@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Circle, GitCommitHorizontal, LogOut } from "lucide-react";
 import { beginFirstCommit, submitFirstCommit } from "@/app/(account)/first-commit/actions";
+import { suppressNextSingularityOnce } from "@/lib/branding/singularity";
 import { Button, ButtonLink, Container, Eyebrow } from "@/components/ui/primitives";
 import { Dialog } from "@/components/ui/dialog";
 import { competencies, type FirstCommitResult, type PublicQuestion } from "@/config/first-commit";
@@ -54,6 +55,7 @@ export function FirstCommit({ initialResult }: { initialResult: FirstCommitResul
           current ?? {
             proceed: () => {
               window.removeEventListener("beforeunload", warn);
+              suppressNextSingularityOnce();
               window.location.assign(destination.href);
             },
           },

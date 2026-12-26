@@ -273,11 +273,19 @@ export type SubmissionListItem = {
   completedAt: string | null;
 };
 
-export type PracticeCompletionStatus = "unstarted" | "attempted" | "simulated_accepted" | "solved";
+export const BROWSER_LABELS = {
+  cpp: "C++17 (Clang)",
+  python: "Python 3",
+  javascript: "JavaScript",
+};
+export const BROWSER_NOTE =
+  "Run a sample or custom input on this device. Check saves your public test count only. Browser memory limits vary. C++17 uses -fno-exceptions and may need over 500 MB.";
+export type PracticeCompletionStatus =
+  "unstarted" | "attempted" | "simulated_accepted" | "browser_checked" | "solved";
 
 export type ExecutionAvailabilityInfo = {
   enabled: boolean;
-  mode: "disabled" | "mock" | "piston";
+  mode: "disabled" | "mock" | "piston" | "browser";
   isSimulated: boolean;
   message: string;
 };
@@ -323,6 +331,7 @@ export type ProblemPublicSummary = {
 export type PracticeProblemLibraryItem = ProblemPublicSummary & {
   completionStatus: PracticeCompletionStatus;
   submissionCount: number;
+  browserChecked?: boolean;
 };
 
 export type PracticeCurriculumModule = {

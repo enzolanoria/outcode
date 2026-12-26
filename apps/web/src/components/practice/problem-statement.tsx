@@ -63,11 +63,13 @@ export function MarkdownBlocks({ markdown }: { markdown: string }) {
 export function ProblemStatement({
   problem,
   language,
+  browser = false,
   onSelectSample,
   onCollapse,
 }: {
   problem: ProblemPublicDetail;
   language: ExecutionLanguage;
+  browser?: boolean;
   onSelectSample: (index: number) => void;
   onCollapse?: () => void;
 }) {
@@ -145,17 +147,26 @@ export function ProblemStatement({
                   <span className="practice-lesson-crumb">{primaryPlacement.moduleTitle}</span>
                 )}
               </div>
-              <div className="practice-limits-row">
-                <span>
-                  <Clock size={13} aria-hidden="true" />
-                  {(effectiveLimits.cpuTimeLimitMs / 1000).toFixed(1)}s CPU (
-                  {LANGUAGE_EXECUTION_SPECS[language].label})
-                </span>
-                <span>
-                  <Cpu size={13} aria-hidden="true" />
-                  {Math.round(effectiveLimits.memoryLimitKb / 1024)} MB
-                </span>
-              </div>
+              {browser ? (
+                <div className="practice-limits-row">
+                  <span>
+                    <Clock size={13} aria-hidden="true" />
+                    {effectiveLimits.wallTimeLimitMs / 1000}s wall time per case · Browser
+                  </span>
+                </div>
+              ) : (
+                <div className="practice-limits-row">
+                  <span>
+                    <Clock size={13} aria-hidden="true" />
+                    {(effectiveLimits.cpuTimeLimitMs / 1000).toFixed(1)}s CPU (
+                    {LANGUAGE_EXECUTION_SPECS[language].label})
+                  </span>
+                  <span>
+                    <Cpu size={13} aria-hidden="true" />
+                    {Math.round(effectiveLimits.memoryLimitKb / 1024)} MB
+                  </span>
+                </div>
+              )}
             </div>
 
             {problem.conceptPracticeNote && (
@@ -244,14 +255,16 @@ export function ProblemStatement({
                   </article>
                 ))}
               </div>
-              <p className="practice-hidden-note">
-                <Lock size={13} aria-hidden="true" />
-                <span>
-                  {problem.hiddenTestCount} hidden test{" "}
-                  {problem.hiddenTestCount === 1 ? "case is" : "cases are"} evaluated on the server
-                  during Submit. Hidden inputs and outputs are never sent to the browser.
-                </span>
-              </p>
+              {!browser && (
+                <p className="practice-hidden-note">
+                  <Lock size={13} aria-hidden="true" />
+                  <span>
+                    {problem.hiddenTestCount} hidden test{" "}
+                    {problem.hiddenTestCount === 1 ? "case is" : "cases are"} evaluated on the
+                    server during Submit. Hidden inputs and outputs are never sent to the browser.
+                  </span>
+                </p>
+              )}
             </section>
           </div>
         ) : (

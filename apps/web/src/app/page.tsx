@@ -9,7 +9,11 @@ import { Modes } from "@/components/landing/modes";
 import { Cherries, Skyline } from "@/components/landing/artwork";
 import { PreviewProvider, RoomActions } from "@/components/landing/previews";
 import { MatchPreview } from "@/components/landing/match-preview";
+import { LandingSmoothScroll } from "@/components/landing/landing-smooth-scroll";
+import { VisitorCounter } from "@/components/landing/visitor-counter";
 import { steps, questions } from "@/config/content";
+import { isAnalyticsOwnerSession } from "@/lib/analytics/owner";
+import { getLandingVisitCountSafe } from "@/lib/analytics/visitors";
 import { getSession } from "@/lib/session";
 
 function Hero({ signedIn }: { signedIn: boolean }) {
@@ -74,15 +78,21 @@ function HowItWorks() {
 }
 
 export default async function Home() {
-  const signedIn = Boolean(await getSession());
+  const [session, initialTotalVisits] = await Promise.all([
+    getSession(),
+    getLandingVisitCountSafe(),
+  ]);
+  const signedIn = Boolean(session);
+  const isOwner = isAnalyticsOwnerSession(session);
   return (
     <MotionSettings>
+      <LandingSmoothScroll />
       <PreviewProvider>
         <div id="top" />
         <a className="skip" href="#main">
           Skip to content
         </a>
-        <Navbar signedIn={signedIn} />
+        <Navbar signedIn={signedIn} isOwner={isOwner} />
         <main id="main">
           <Hero signedIn={signedIn} />
           <section className="section" id="game-modes">
@@ -123,6 +133,7 @@ export default async function Home() {
               </Reveal>
             </Container>
           </section>
+          <VisitorCounter initialTotalVisits={initialTotalVisits} />
         </main>
         <Footer />
       </PreviewProvider>

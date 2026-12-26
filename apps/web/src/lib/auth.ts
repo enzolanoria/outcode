@@ -4,41 +4,34 @@ import { prismaAdapter } from "better-auth/adapters/prisma";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { isPasswordCompromised } from "better-auth/plugins/haveibeenpwned";
 import { z } from "zod";
+import { resolveDeploymentConfig } from "@/config/deployment";
 import {
   credentialsSchema,
   PASSWORD_MAX,
   PASSWORD_MIN,
   registrationPasswordError,
 } from "@/config/password";
+import type { PrismaClient } from "@/generated/prisma/client";
 import { getPrisma } from "@/lib/db";
 
 export const authCookiePrefix = "outcode";
 
-function createAuth() {
-  const secret = process.env.BETTER_AUTH_SECRET;
-  const url = process.env.BETTER_AUTH_URL;
-  if (!secret || secret.length < 32 || !url) {
-    throw new Error("Configure BETTER_AUTH_SECRET and BETTER_AUTH_URL in apps/web/.env.");
+export function createAuthForEnv(
+  env: Record<string, string | undefined> = process.env,
+  prisma: PrismaClient = getPrisma(),
+) {
+  const secret = env.BETTER_AUTH_SECRET?.trim();
+  if (!secret || secret.length < 32) {
+    throw new Error("Configure BETTER_AUTH_SECRET (at least 32 characters) in apps/web/.env.");
   }
-  const baseURL = new URL(url);
-  if (
-    !["localhost", "127.0.0.1", "[::1]"].includes(baseURL.hostname) ||
-    !["http:", "https:"].includes(baseURL.protocol) ||
-    baseURL.origin !== url.replace(/\/$/, "")
-  ) {
-    throw new Error("Phase 02 authentication requires a loopback BETTER_AUTH_URL.");
-  }
+
+  const deployment = resolveDeploymentConfig(env);
 
   return betterAuth({
     secret,
-    baseURL: baseURL.origin,
-    // Allow the equivalent loopback addresses on the configured protocol and port.
-    trustedOrigins: ["localhost", "127.0.0.1", "[::1]"].map((hostname) => {
-      const origin = new URL(baseURL.origin);
-      origin.hostname = hostname;
-      return origin.origin;
-    }),
-    database: prismaAdapter(getPrisma(), { provider: "postgresql" }),
+    baseURL: deployment.baseOrigin,
+    trustedOrigins: deployment.trustedOrigins,
+    database: prismaAdapter(prisma, { provider: "postgresql" }),
     emailAndPassword: {
       enabled: true,
       minPasswordLength: PASSWORD_MIN,
@@ -49,6 +42,16 @@ function createAuth() {
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        if (
+          !deployment.passwordAuthEnabled &&
+          (ctx.path === "/sign-in/email" || ctx.path === "/sign-up/email")
+        ) {
+          throw new APIError("FORBIDDEN", {
+            code: "LAN_HANDOFF_REQUIRED",
+            message:
+              "Password authentication is disabled on the LAN host. Sign in with a one-time LAN code generated on Outcode Online Practice.",
+          });
+        }
         if (ctx.path === "/sign-in/email" && !credentialsSchema.safeParse(ctx.body).success) {
           throw new APIError("UNAUTHORIZED", {
             code: "INVALID_EMAIL_OR_PASSWORD",
@@ -87,8 +90,14 @@ function createAuth() {
           });
       }),
       after: createAuthMiddleware(async (ctx) => {
-        // Public builds retain Better Auth's enumeration-resistant signup response.
-        if (process.env.NODE_ENV !== "development" || ctx.path !== "/sign-up/email") return;
+        // Public and online builds retain Better Auth's enumeration-resistant signup response.
+        if (
+          env.NODE_ENV !== "development" ||
+          deployment.mode !== "local_dev" ||
+          ctx.path !== "/sign-up/email"
+        ) {
+          return;
+        }
 
         // Better Auth returns a synthetic user for duplicate signups with autoSignIn disabled.
         // Confirm that the returned identity matches the persisted account after signup completes.
@@ -96,7 +105,7 @@ function createAuth() {
           .object({ user: z.object({ id: z.string(), email: z.string() }) })
           .safeParse(ctx.context.returned);
         if (!result.success) return;
-        const user = await getPrisma().user.findUnique({
+        const user = await prisma.user.findUnique({
           where: { email: result.data.user.email.toLowerCase() },
           select: { id: true },
         });
@@ -109,9 +118,10 @@ function createAuth() {
         }
       }),
     },
-    session: { expiresIn: 60 * 60 * 24 * 7 },
+    session: { expiresIn: deployment.sessionExpiresInSeconds },
     rateLimit: {
       enabled: true,
+      storage: deployment.rateLimitStorage,
       customRules: {
         "/sign-in/email": { window: 60, max: 5 },
         "/sign-up/email": { window: 60, max: 5 },
@@ -119,16 +129,15 @@ function createAuth() {
     },
     advanced: {
       cookiePrefix: authCookiePrefix,
-      useSecureCookies: baseURL.protocol === "https:",
-      // Requests are direct to the loopback server. Do not trust spoofable IP headers.
-      ipAddress: { ipAddressHeaders: [] },
+      useSecureCookies: deployment.useSecureCookies,
+      ipAddress: { ipAddressHeaders: deployment.ipAddressHeaders },
     },
     telemetry: { enabled: false },
   });
 }
 
-let auth: ReturnType<typeof createAuth> | undefined;
+let auth: ReturnType<typeof createAuthForEnv> | undefined;
 
 export function getAuth() {
-  return (auth ??= createAuth());
+  return (auth ??= createAuthForEnv());
 }

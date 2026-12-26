@@ -1,0 +1,192 @@
+{
+  "environment": {
+    "nodeVersion": "v26.14.0",
+    "browserBinary": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "osPlatform": "win32 10.0.26300 (x64)",
+    "totalSystemRamGB": 15.79,
+    "cpuModel": "11th Gen Intel(R) Core(TM) i5-1135G7 @ 2.40GHz",
+    "cpuCores": 8,
+    "toolchain": "@live-codes/clang-wasm@0.3.0 (Clang 22 + LLD + memfs + wasi-libc/libc++)"
+  },
+  "downloadAndCaching": {
+    "coldInitMs": 721,
+    "coldWireBytes": 29073561,
+    "coldWireMiB": 27.73,
+    "coldRawMiB": 27.94,
+    "coldRequests": [
+      {
+        "path": "/clang/clang-wasm-toolchain.global.js",
+        "wireBytes": 73289,
+        "rawBytes": 297894,
+        "gzippedOnWire": true
+      },
+      {
+        "path": "/clang/runtime-manifest.v1.json",
+        "wireBytes": 376,
+        "rawBytes": 876,
+        "gzippedOnWire": true
+      },
+      {
+        "path": "/clang/bin/memfs.wasm.gz",
+        "wireBytes": 38702,
+        "rawBytes": 38702,
+        "gzippedOnWire": false
+      },
+      {
+        "path": "/clang/bin/clang.wasm.gz",
+        "wireBytes": 15721977,
+        "rawBytes": 15721977,
+        "gzippedOnWire": false
+      },
+      {
+        "path": "/clang/bin/lld.wasm.gz",
+        "wireBytes": 7837837,
+        "rawBytes": 7837837,
+        "gzippedOnWire": false
+      },
+      {
+        "path": "/clang/bin/sysroot.tar.gz",
+        "wireBytes": 5401380,
+        "rawBytes": 5401380,
+        "gzippedOnWire": false
+      }
+    ],
+    "warmReloadInitMs": 721,
+    "warmReloadWireBytes": 29073561,
+    "warmReloadRequests": 6,
+    "httpCacheEffective": false
+  },
+  "cc101Validation": {
+    "totalProblems": 73,
+    "passedProblems": 73,
+    "totalPublicCases": 163,
+    "passedPublicCases": 163,
+    "hiddenCasesExposed": 0,
+    "sweepTotalMs": 122987,
+    "firstCompileMs": 5985,
+    "warmCompileMs": {
+      "min": 1228,
+      "median": 1544,
+      "p95": 2416,
+      "max": 3039
+    },
+    "executionRunMs": {
+      "min": 1,
+      "median": 5,
+      "p95": 11,
+      "max": 15
+    },
+    "lessonBreakdown": {
+      "cc101-fundamentals": {
+        "problems": 8,
+        "passedProblems": 8,
+        "cases": 16,
+        "passedCases": 16
+      },
+      "cc101-operators": {
+        "problems": 9,
+        "passedProblems": 9,
+        "cases": 19,
+        "passedCases": 19
+      },
+      "cc101-strings": {
+        "problems": 6,
+        "passedProblems": 6,
+        "cases": 12,
+        "passedCases": 12
+      },
+      "cc101-typecasting": {
+        "problems": 5,
+        "passedProblems": 5,
+        "cases": 10,
+        "passedCases": 10
+      },
+      "cc101-libraries": {
+        "problems": 9,
+        "passedProblems": 9,
+        "cases": 19,
+        "passedCases": 19
+      },
+      "cc101-selection": {
+        "problems": 12,
+        "passedProblems": 12,
+        "cases": 35,
+        "passedCases": 35
+      },
+      "cc101-iteration": {
+        "problems": 12,
+        "passedProblems": 12,
+        "cases": 25,
+        "passedCases": 25
+      },
+      "cc101-arrays": {
+        "problems": 12,
+        "passedProblems": 12,
+        "cases": 27,
+        "passedCases": 27
+      }
+    },
+    "failures": []
+  },
+  "compatibilityExtras": {
+    "stlVectorMapSortPqPassed": true,
+    "stlCompileMs": 1972,
+    "syntaxErrorCapturedCleanly": true,
+    "syntaxErrorSample": [
+      "main.cpp:2:26: error: use of undeclared identifier 'undeclared_var'",
+      "    2 | int main(){ std::cout << undeclared_var << \"\\n\"; }",
+      "      |                          ^~~~~~~~~~~~~~"
+    ],
+    "bitsStdcppSupported": true,
+    "bitsStdcppErrorSample": []
+  },
+  "memoryMetrics": {
+    "heapBeforeInit": {
+      "jsHeapUsedMB": 0.95,
+      "jsHeapTotalMB": 1.5
+    },
+    "heapAfterColdInit": {
+      "jsHeapUsedMB": 0.95,
+      "jsHeapTotalMB": 1.5
+    },
+    "peakHeapUsedMB": 0.95,
+    "heapEnd": {
+      "jsHeapUsedMB": 0.8,
+      "jsHeapTotalMB": 1.25
+    }
+  },
+  "securityProbes": {
+    "iframeOriginNull": true,
+    "cookieIsolated": true,
+    "localStorageIsolated": true,
+    "sessionStorageIsolated": true,
+    "parentDomIsolated": true,
+    "sameOriginApiBlockedByCsp": true,
+    "serverSecretProbeHits": 0,
+    "externalNetworkBlockedByCsp": true,
+    "hostFilesystemIsolated": true,
+    "infiniteLoopTimedOut": true,
+    "timeoutElapsedMs": 3006,
+    "recoveredCleanlyAfterTimeout": true,
+    "stdoutFloodCapped": true,
+    "memoryBombContained": false,
+    "memoryBombDetails": {
+      "type": "compile_and_test_result",
+      "requestId": "req-83",
+      "compiled": false,
+      "compileMs": 1380,
+      "errors": [
+        "main.cpp:3:13: error: cannot use 'try' with exceptions disabled",
+        "    3 | int main(){ try { std::vector<char> v(512ULL*1024*1024, 1); std::cout << v.size() << \"\\n\"; } catch (const std::bad_alloc&) { std::cout << \"BAD_ALLOC\\n\"; return 1; } }",
+        "      |             ^",
+        "1 error generated.",
+        "Error: process exited with code 1."
+      ],
+      "caseResults": [],
+      "__sandbox": true
+    },
+    "recoveredCleanlyAfterMemBomb": true,
+    "spoofMessagesRejected": true,
+    "rejectedSpoofCount": 2
+  }
+}

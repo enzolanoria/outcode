@@ -1,3 +1,4 @@
+import { isMultiplayerEnabled } from "@/config/deployment";
 import { isValidRoomCode, normalizeRoomCode } from "@/config/rooms";
 import { getPrisma } from "@/lib/db";
 import { roomRateLimiter } from "@/lib/rooms/rate-limit";
@@ -17,6 +18,12 @@ function jsonResponse(body: unknown, status: number, extraHeaders?: Record<strin
 }
 
 export async function GET(_request: Request, { params }: { params: Promise<{ code: string }> }) {
+  if (!isMultiplayerEnabled()) {
+    return jsonResponse(
+      { status: "lan_only", error: "Multiplayer rooms are only available on the local LAN host." },
+      503,
+    );
+  }
   const session = await getSession();
   if (!session) return jsonResponse({ status: "unauthorized" }, 401);
 

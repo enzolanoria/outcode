@@ -40,9 +40,14 @@ export function Button({
 export function ButtonLink({
   className = "",
   variant = "primary",
+  href,
   ...props
 }: ComponentProps<"a"> & { variant?: "primary" | "secondary" | "quiet" }) {
-  return <a className={"btn " + variant + " " + className} {...props} />;
+  const classes = "btn " + variant + " " + className;
+  if (href && href.startsWith("/") && !href.startsWith("//") && !href.startsWith("/#")) {
+    return <Link href={href} className={classes} {...props} />;
+  }
+  return <a href={href} className={classes} {...props} />;
 }
 
 export function IconButton({

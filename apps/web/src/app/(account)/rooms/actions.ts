@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { isMultiplayerEnabled } from "@/config/deployment";
 import { getPrisma } from "@/lib/db";
 import { roomRateLimiter } from "@/lib/rooms/rate-limit";
 import {
@@ -32,7 +33,15 @@ function revalidateRoomPaths(code?: string) {
   if (code) revalidatePath(`/rooms/${code}`);
 }
 
+function lanOnlyError() {
+  return {
+    status: "invalid" as const,
+    error: "Multiplayer rooms are only available on the local LAN host.",
+  };
+}
+
 export async function createRoomAction(input: unknown) {
+  if (!isMultiplayerEnabled()) return lanOnlyError();
   const profile = await requireProfile();
   const limit = roomRateLimiter.consume("create", profile.userId);
   if (!limit.allowed) return rateLimited(limit.retryAfterMs);
@@ -43,6 +52,7 @@ export async function createRoomAction(input: unknown) {
 }
 
 export async function lookupRoomAction(input: unknown) {
+  if (!isMultiplayerEnabled()) return lanOnlyError();
   const profile = await requireProfile();
   const parsed = roomCodeInputSchema.safeParse(input);
   if (!parsed.success) {
@@ -56,6 +66,7 @@ export async function lookupRoomAction(input: unknown) {
 }
 
 export async function joinRoomAction(input: unknown) {
+  if (!isMultiplayerEnabled()) return lanOnlyError();
   const profile = await requireProfile();
   const limit = roomRateLimiter.consume("join", profile.userId);
   if (!limit.allowed) return rateLimited(limit.retryAfterMs);
@@ -66,6 +77,7 @@ export async function joinRoomAction(input: unknown) {
 }
 
 export async function leaveRoomAction(input: unknown) {
+  if (!isMultiplayerEnabled()) return lanOnlyError();
   const profile = await requireProfile();
   const parsed = roomCodeInputSchema.safeParse(input);
   const result = await leaveRoom(getPrisma(), profile.userId, input);
@@ -74,6 +86,7 @@ export async function leaveRoomAction(input: unknown) {
 }
 
 export async function toggleReadyAction(input: unknown) {
+  if (!isMultiplayerEnabled()) return lanOnlyError();
   const profile = await requireProfile();
   const result = await toggleReady(getPrisma(), profile.userId, input);
   if (result.status === "updated") revalidateRoomPaths(result.snapshot.code);
@@ -81,6 +94,7 @@ export async function toggleReadyAction(input: unknown) {
 }
 
 export async function updateRoomSettingsAction(input: unknown) {
+  if (!isMultiplayerEnabled()) return lanOnlyError();
   const profile = await requireProfile();
   const result = await updateRoomSettings(getPrisma(), profile.userId, input);
   if (result.status === "updated") revalidateRoomPaths(result.snapshot.code);
@@ -88,6 +102,7 @@ export async function updateRoomSettingsAction(input: unknown) {
 }
 
 export async function kickMemberAction(input: unknown) {
+  if (!isMultiplayerEnabled()) return lanOnlyError();
   const profile = await requireProfile();
   const result = await kickMember(getPrisma(), profile.userId, input);
   if (result.status === "kicked" && result.snapshot) revalidateRoomPaths(result.snapshot.code);
@@ -95,6 +110,7 @@ export async function kickMemberAction(input: unknown) {
 }
 
 export async function transferHostAction(input: unknown) {
+  if (!isMultiplayerEnabled()) return lanOnlyError();
   const profile = await requireProfile();
   const result = await transferHost(getPrisma(), profile.userId, input);
   if (result.status === "transferred") revalidateRoomPaths(result.snapshot.code);
@@ -102,6 +118,7 @@ export async function transferHostAction(input: unknown) {
 }
 
 export async function startRoomAction(input: unknown) {
+  if (!isMultiplayerEnabled()) return lanOnlyError();
   const profile = await requireProfile();
   const result = await startRoom(getPrisma(), profile.userId, input);
   if (result.status === "started") revalidateRoomPaths(result.snapshot.code);
@@ -109,6 +126,7 @@ export async function startRoomAction(input: unknown) {
 }
 
 export async function returnToLobbyAction(input: unknown) {
+  if (!isMultiplayerEnabled()) return lanOnlyError();
   const profile = await requireProfile();
   const result = await returnToLobby(getPrisma(), profile.userId, input);
   if (result.status === "returned") revalidateRoomPaths(result.snapshot.code);
@@ -116,6 +134,7 @@ export async function returnToLobbyAction(input: unknown) {
 }
 
 export async function closeRoomAction(input: unknown) {
+  if (!isMultiplayerEnabled()) return lanOnlyError();
   const profile = await requireProfile();
   const parsed = roomCodeInputSchema.safeParse(input);
   const result = await closeRoom(getPrisma(), profile.userId, input);

@@ -9,4 +9,7 @@ pnpm-lock.yaml
 **/next-env.d.ts
 .taste-skill/
 apps/web/src/generated/prisma/
+apps/web/src/generated/browser-assets.ts
+apps/web/public/clang/
+apps/web/public/pyodide/
 apps/web/storage/avatars/

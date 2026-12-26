@@ -3,8 +3,12 @@ import {
   isValidRealtimeSecret,
   mintRealtimeTicket,
   mintUserRealtimeTicket,
-  resolveAllowedRealtimeOrigins,
 } from "@outcode/realtime-contracts/tickets";
+import {
+  isAllowedDeploymentOrigin,
+  isMultiplayerEnabled,
+  resolveRealtimePublicUrl,
+} from "@/config/deployment";
 import { getPrisma } from "@/lib/db";
 import { roomRateLimiter } from "@/lib/rooms/rate-limit";
 import { authorizeRealtimeConnection } from "@/lib/rooms/service";
@@ -15,8 +19,6 @@ const PRIVATE_HEADERS = {
   "Cache-Control": "private, no-store",
   "X-Content-Type-Options": "nosniff",
 };
-
-const DEFAULT_REALTIME_URL = "http://127.0.0.1:4001";
 
 const userTicketRequestSchema = z.strictObject({
   scope: z.literal("user"),
@@ -35,30 +37,20 @@ function jsonResponse(body: unknown, status: number, extraHeaders?: Record<strin
 }
 
 function isAllowedRequestOrigin(request: Request): boolean {
-  const origin = request.headers.get("origin");
-  if (!origin) return false;
-  const allowed = resolveAllowedRealtimeOrigins({
-    baseUrl: process.env.BETTER_AUTH_URL,
-    configuredOrigins: process.env.REALTIME_ALLOWED_ORIGINS,
-  });
-  return allowed.includes(origin);
-}
-
-function resolveRealtimeUrl(): string {
-  const configured = process.env.NEXT_PUBLIC_REALTIME_URL?.trim();
-  if (!configured) return DEFAULT_REALTIME_URL;
-  try {
-    const parsed = new URL(configured);
-    if (["http:", "https:"].includes(parsed.protocol)) {
-      return parsed.origin;
-    }
-  } catch {
-    // Fall back to secure loopback default if malformed.
-  }
-  return DEFAULT_REALTIME_URL;
+  return isAllowedDeploymentOrigin(request.headers.get("origin"));
 }
 
 export async function POST(request: Request) {
+  if (!isMultiplayerEnabled()) {
+    return jsonResponse(
+      {
+        status: "lan_only",
+        error: "Realtime multiplayer is only available on the local LAN host.",
+      },
+      503,
+    );
+  }
+
   if (!isAllowedRequestOrigin(request)) {
     return jsonResponse({ status: "forbidden_origin" }, 403);
   }
@@ -97,7 +89,8 @@ export async function POST(request: Request) {
   }
 
   const secret = process.env.REALTIME_TOKEN_SECRET;
-  if (!isValidRealtimeSecret(secret)) {
+  const realtimeUrl = resolveRealtimePublicUrl();
+  if (!isValidRealtimeSecret(secret) || !realtimeUrl) {
     return jsonResponse({ status: "realtime_unavailable" }, 503);
   }
 
@@ -113,7 +106,7 @@ export async function POST(request: Request) {
         scope: "user",
         token: ticket.token,
         expiresAt: ticket.expiresAt,
-        url: resolveRealtimeUrl(),
+        url: realtimeUrl,
         userId: profile.userId,
       },
       200,
@@ -146,7 +139,7 @@ export async function POST(request: Request) {
           scope: "room",
           token: ticket.token,
           expiresAt: ticket.expiresAt,
-          url: resolveRealtimeUrl(),
+          url: realtimeUrl,
           roomCode: authz.roomCode,
           version: authz.version,
         },

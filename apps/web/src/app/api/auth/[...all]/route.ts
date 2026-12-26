@@ -3,16 +3,36 @@ import {
   REALTIME_SESSION_PG_CHANNEL,
 } from "@outcode/realtime-contracts";
 import { toNextJsHandler } from "better-auth/next-js";
+import { resolveDeploymentConfig } from "@/config/deployment";
 import { getAuth } from "@/lib/auth";
 import { getPrisma } from "@/lib/db";
 
 const authPaths = new Set(["sign-up/email", "sign-in/email", "sign-out", "get-session"]);
+const passwordAuthPaths = new Set(["sign-up/email", "sign-in/email"]);
 
 async function handle(request: Request) {
   const path = new URL(request.url).pathname.replace(/^\/api\/auth\//, "");
   if (!authPaths.has(path)) return new Response(null, { status: 404 });
 
   try {
+    const deployment = resolveDeploymentConfig();
+    if (!deployment.passwordAuthEnabled && passwordAuthPaths.has(path)) {
+      return Response.json(
+        {
+          code: "LAN_HANDOFF_REQUIRED",
+          message:
+            "Password sign-in and registration are disabled on the LAN host. Generate a one-time LAN code on Outcode Online Practice.",
+        },
+        {
+          status: 403,
+          headers: {
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+          },
+        },
+      );
+    }
+
     const auth = getAuth();
     let revokedSession: { id: string; userId: string } | null = null;
     if (request.method === "POST" && path === "sign-out") {
@@ -31,7 +51,7 @@ async function handle(request: Request) {
       ? handler.GET(request)
       : handler.POST(request));
 
-    if (revokedSession && response.ok) {
+    if (revokedSession && response.ok && deployment.multiplayerEnabled) {
       try {
         const payload = pgSessionNotificationSchema.parse({
           type: "session_revoked",
@@ -49,7 +69,7 @@ async function handle(request: Request) {
     return response;
   } catch {
     return Response.json(
-      { message: "Authentication is unavailable. Check local setup." },
+      { message: "Authentication is unavailable. Check deployment configuration." },
       { status: 503 },
     );
   }

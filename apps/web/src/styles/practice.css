@@ -1115,6 +1115,11 @@
   border-color: color-mix(in srgb, var(--color-danger) 45%, var(--color-border));
 }
 
+.practice-status-pill[data-completion="browser_checked"] {
+  color: var(--color-hover);
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  white-space: normal;
+}
 .practice-status-pill[data-completion="solved"] {
   color: var(--color-success);
   border-color: color-mix(in srgb, var(--color-success) 45%, var(--color-border));

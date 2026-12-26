@@ -16,8 +16,10 @@ export type RealtimeServerConfig = {
   host: string;
   port: number;
   databaseUrl: string;
+  pgPoolMax: number;
   realtimeTokenSecret: string;
   allowedOrigins: string[];
+  trustProxyHops: number;
   maxSocketsPerUser: number;
   maxSocketsPerIp: number;
   handshakeRateWindowMs: number;
@@ -37,6 +39,18 @@ function parsePositiveInt(raw: string | undefined, fallback: number): number {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
+function parseBoundedInt(
+  raw: string | undefined,
+  fallback: number,
+  min: number,
+  max: number,
+): number {
+  if (!raw) return fallback;
+  const parsed = Number.parseInt(raw.trim(), 10);
+  if (!Number.isInteger(parsed)) return fallback;
+  return Math.min(max, Math.max(min, parsed));
+}
+
 export function loadRealtimeEnv() {
   if (existsSync(LOCAL_ENV)) {
     dotenv.config({ path: LOCAL_ENV, quiet: true });
@@ -49,6 +63,16 @@ export function loadRealtimeEnv() {
 export function resolveRealtimeConfig(
   env: Record<string, string | undefined> = process.env,
 ): RealtimeServerConfig {
+  const deploymentMode = (env.OUTCODE_DEPLOYMENT_MODE ?? "local_dev").trim().toLowerCase();
+  if (deploymentMode === "online_practice") {
+    throw new Error("@outcode/realtime must not run in OUTCODE_DEPLOYMENT_MODE=online_practice.");
+  }
+  if (deploymentMode !== "local_dev" && deploymentMode !== "lan_multiplayer") {
+    throw new Error(
+      `Invalid OUTCODE_DEPLOYMENT_MODE "${env.OUTCODE_DEPLOYMENT_MODE}" for @outcode/realtime.`,
+    );
+  }
+
   const databaseUrl = env.DATABASE_URL?.trim();
   if (!databaseUrl) {
     throw new Error("DATABASE_URL must be configured before starting @outcode/realtime.");
@@ -62,7 +86,7 @@ export function resolveRealtimeConfig(
   }
 
   const host = env.REALTIME_HOST?.trim() || "127.0.0.1";
-  const rawPort = env.REALTIME_PORT?.trim();
+  const rawPort = env.REALTIME_PORT?.trim() || env.PORT?.trim();
   const port = rawPort === "0" ? 0 : parsePositiveInt(rawPort, 4001);
 
   const baseUrl = env.BETTER_AUTH_URL?.trim() || "http://127.0.0.1:3000";
@@ -77,12 +101,22 @@ export function resolveRealtimeConfig(
     );
   }
 
+  if (deploymentMode === "lan_multiplayer") {
+    if (!baseUrl.startsWith("https://") || allowedOrigins.some((o) => !o.startsWith("https://"))) {
+      throw new Error(
+        "OUTCODE_DEPLOYMENT_MODE=lan_multiplayer requires HTTPS BETTER_AUTH_URL and HTTPS-only REALTIME_ALLOWED_ORIGINS.",
+      );
+    }
+  }
+
   return {
     host,
     port,
     databaseUrl,
+    pgPoolMax: parseBoundedInt(env.REALTIME_PG_POOL_MAX, 10, 2, 20),
     realtimeTokenSecret,
     allowedOrigins,
+    trustProxyHops: parseBoundedInt(env.REALTIME_TRUST_PROXY_HOPS, 0, 0, 4),
     maxSocketsPerUser: parsePositiveInt(env.REALTIME_MAX_SOCKETS_PER_USER, 6),
     maxSocketsPerIp: parsePositiveInt(env.REALTIME_MAX_SOCKETS_PER_IP, 20),
     handshakeRateWindowMs: parsePositiveInt(env.REALTIME_HANDSHAKE_WINDOW_MS, 60_000),

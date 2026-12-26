@@ -1,31 +1,25 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { Menu, Moon, Sun, X } from "lucide-react";
 import { navigation } from "@/config/content";
 import { ButtonLink, Container, IconButton, Logo } from "@/components/ui/primitives";
 import { SignOutButton } from "@/components/account/sign-out-button";
+import { toggleChromaticTheme } from "@/lib/theme/chromatic-shift";
 
 function ThemeToggle() {
-  function toggleTheme() {
-    const root = document.documentElement;
-    const theme = root.dataset.theme === "light" ? "dark" : "light";
-    root.dataset.theme = theme;
-    try {
-      localStorage.setItem("outcode-theme", theme);
-    } catch {
-      // Keep the tab usable when browser storage is blocked.
-    }
-  }
   return (
-    <button className="icon-btn theme-toggle" type="button" onClick={toggleTheme}>
-      <span className="to-light">
-        <Sun size={20} />
-        <span className="sr-only">Switch to light mode</span>
+    <button className="icon-btn theme-toggle" type="button" onClick={toggleChromaticTheme}>
+      <span className="theme-icon-stage" aria-hidden="true">
+        <span className="theme-icon-sun">
+          <Sun size={20} />
+        </span>
+        <span className="theme-icon-moon">
+          <Moon size={20} />
+        </span>
       </span>
-      <span className="to-dark">
-        <Moon size={20} />
-        <span className="sr-only">Switch to dark mode</span>
-      </span>
+      <span className="sr-only theme-label-light">Switch to light mode</span>
+      <span className="sr-only theme-label-dark">Switch to dark mode</span>
     </button>
   );
 }
@@ -33,11 +27,13 @@ function ThemeToggle() {
 export function Navbar({
   signedIn,
   accountArea = false,
+  isOwner = false,
 }: {
   signedIn: boolean;
   accountArea?: boolean;
+  isOwner?: boolean;
 }) {
-  const links =
+  const baseLinks =
     accountArea && signedIn
       ? [
           { href: "#top", label: "Home" },
@@ -46,7 +42,11 @@ export function Navbar({
           { href: "dashboard#game-modes", label: "Game Modes" },
           { href: "profile", label: "Profile" },
         ]
-      : navigation;
+      : [...navigation];
+  const links =
+    signedIn && isOwner
+      ? [...baseLinks, { href: "admin/analytics", label: "Analytics" }]
+      : baseLinks;
   const [expanded, setExpanded] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const header = useRef<HTMLElement>(null);
@@ -87,11 +87,19 @@ export function Navbar({
       <Container className="navbar">
         <Logo onClick={() => setExpanded(false)} />
         <nav aria-label="Main" className="desktop-links">
-          {links.map((n) => (
-            <a key={n.href} href={`/${n.href}`}>
-              {n.label}
-            </a>
-          ))}
+          {links.map((n) => {
+            const href = `/${n.href}`;
+            const isSamePageLandingHash = !accountArea && n.href.startsWith("#");
+            return isSamePageLandingHash ? (
+              <a key={n.href} href={href}>
+                {n.label}
+              </a>
+            ) : (
+              <Link key={n.href} href={href}>
+                {n.label}
+              </Link>
+            );
+          })}
         </nav>
         <div className="nav-actions">
           <ThemeToggle />
@@ -117,17 +125,25 @@ export function Navbar({
           </IconButton>
         </div>
         <nav id="mobile-nav" aria-label="Mobile" hidden={!expanded}>
-          {links.map((n) => (
-            <a key={n.href} href={`/${n.href}`} onClick={() => setExpanded(false)}>
-              {n.label}
-            </a>
-          ))}
+          {links.map((n) => {
+            const href = `/${n.href}`;
+            const isSamePageLandingHash = !accountArea && n.href.startsWith("#");
+            return isSamePageLandingHash ? (
+              <a key={n.href} href={href} onClick={() => setExpanded(false)}>
+                {n.label}
+              </a>
+            ) : (
+              <Link key={n.href} href={href} onClick={() => setExpanded(false)}>
+                {n.label}
+              </Link>
+            );
+          })}
           {signedIn ? (
             <SignOutButton />
           ) : (
-            <a href="/login" onClick={() => setExpanded(false)}>
+            <Link href="/login" onClick={() => setExpanded(false)}>
               Sign In
-            </a>
+            </Link>
           )}
         </nav>
       </Container>

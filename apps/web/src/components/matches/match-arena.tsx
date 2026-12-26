@@ -33,6 +33,7 @@ import { Button, ButtonLink } from "@/components/ui/primitives";
 import type { CodeDraftSnapshot, ExecutionLanguage, SubmissionListItem } from "@/config/execution";
 import { isTerminalMatchStatus, type MatchSnapshot } from "@/config/matches";
 import { useMatchRealtime } from "@/hooks/use-match-realtime";
+import { toggleChromaticTheme } from "@/lib/theme/chromatic-shift";
 import {
   exitBrowserFullscreen,
   isNativeFullscreenSupported,
@@ -339,14 +340,7 @@ export function MatchArena({
   }, []);
 
   function toggleTheme() {
-    const root = document.documentElement;
-    const nextTheme = root.dataset.theme === "light" ? "dark" : "light";
-    root.dataset.theme = nextTheme;
-    try {
-      window.localStorage.setItem("outcode-theme", nextTheme);
-    } catch {
-      // Ignore blocked storage.
-    }
+    toggleChromaticTheme();
   }
 
   async function handleToggleNativeFullscreen() {

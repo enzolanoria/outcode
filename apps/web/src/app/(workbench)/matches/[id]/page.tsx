@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { MatchArena } from "@/components/matches/match-arena";
 import { ButtonLink, Eyebrow } from "@/components/ui/primitives";
 import type { CodeDraftSnapshot } from "@/config/execution";
+import { isMultiplayerEnabled } from "@/config/deployment";
 import { getPrisma } from "@/lib/db";
 import { listAuthorizedDrafts } from "@/lib/execution/drafts";
 import { resolveCompetitiveExecutionAvailability } from "@/lib/execution/engine";
@@ -18,6 +19,26 @@ export const metadata: Metadata = {
 
 export default async function MatchArenaPage({ params }: { params: Promise<{ id: string }> }) {
   const profile = await requireProfile();
+  if (!isMultiplayerEnabled()) {
+    return (
+      <main id="main" className="arena-results-shell">
+        <section className="arena-results-card" aria-labelledby="match-lan-heading">
+          <Eyebrow>LAN Multiplayer</Eyebrow>
+          <h1 id="match-lan-heading">Competitive matches run on the local LAN host</h1>
+          <p className="arena-results-subtitle">
+            Outcode Online Practice does not host live competitive matches. Connect to the local LAN
+            host over HTTPS using a one-time LAN code to compete.
+          </p>
+          <div className="arena-results-actions">
+            <ButtonLink href="/lan-connect">Generate LAN code</ButtonLink>
+            <ButtonLink href="/dashboard" variant="secondary">
+              Dashboard
+            </ButtonLink>
+          </div>
+        </section>
+      </main>
+    );
+  }
   const { id } = await params;
   const prisma = getPrisma();
 

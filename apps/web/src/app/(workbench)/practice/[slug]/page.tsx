@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { PracticeWorkbench } from "@/components/practice/practice-workbench";
 import { getPrisma } from "@/lib/db";
 import { listAuthorizedDrafts } from "@/lib/execution/drafts";
-import { resolveSubmissionExecutionAvailability } from "@/lib/execution/engine";
+import { practiceAvailability } from "@/lib/execution/practice-availability";
 import { getPublishedProblemBySlug } from "@/lib/execution/problems";
 import { listAuthorizedSubmissions } from "@/lib/execution/service";
 import { resolveInitialExecutionLanguage } from "@/lib/execution/workbench-state";
@@ -37,15 +37,25 @@ export default async function PracticeProblemPage({
     notFound();
   }
 
-  const [initialSubmissions, draftsResult] = await Promise.all([
-    listAuthorizedSubmissions(prisma, profile.userId, {
-      problemSlug: problem.slug,
-      limit: 20,
-    }),
+  const executionAvailability = practiceAvailability();
+  const browser = executionAvailability.mode === "browser";
+  const [initialSubmissions, draftsResult, initialChecks] = await Promise.all([
+    browser
+      ? []
+      : listAuthorizedSubmissions(prisma, profile.userId, {
+          problemSlug: problem.slug,
+          limit: 20,
+        }),
     listAuthorizedDrafts(prisma, profile.userId, {
       problemSlug: problem.slug,
       matchId: null,
     }),
+    browser
+      ? prisma.browserPracticeCheck.findMany({
+          where: { userId: profile.userId, problemId: problem.id },
+          select: { language: true, publicPassed: true, publicTotal: true },
+        })
+      : [],
   ]);
 
   const initialDrafts = draftsResult.status === "ok" ? draftsResult.drafts : [];
@@ -53,23 +63,6 @@ export default async function PracticeProblemPage({
     problem.placements.find((pl) => pl.isPrimary)?.trackSlug ??
     problem.placements[0]?.trackSlug ??
     null;
-
-  const availability = resolveSubmissionExecutionAvailability();
-  const executionAvailability = availability.enabled
-    ? {
-        enabled: true,
-        mode: availability.mode,
-        isSimulated: availability.isSimulated,
-        message: availability.isSimulated
-          ? "Mock execution active for local development."
-          : "Isolated local sandbox active.",
-      }
-    : {
-        enabled: false,
-        mode: "disabled" as const,
-        isSimulated: false,
-        message: availability.message,
-      };
 
   return (
     <main id="main" className="practice-workbench-page">
@@ -83,6 +76,7 @@ export default async function PracticeProblemPage({
         )}
         initialDrafts={initialDrafts}
         initialSubmissions={initialSubmissions}
+        initialChecks={initialChecks}
         executionAvailability={executionAvailability}
       />
     </main>

@@ -287,6 +287,7 @@ export type MonacoRevealLocation = {
 };
 
 export type MonacoCodeEditorProps = {
+  languageLabel?: string;
   language: ExecutionLanguage;
   value: string;
   preferences: EditorPreferences;
@@ -300,6 +301,7 @@ export type MonacoCodeEditorProps = {
 };
 
 export default function MonacoCodeEditor({
+  languageLabel,
   language,
   value,
   preferences,
@@ -457,7 +459,7 @@ export default function MonacoCodeEditor({
           suggestOnTriggerCharacters: true,
           tabCompletion: "on",
           accessibilitySupport: "auto",
-          ariaLabel: `${LANGUAGE_EXECUTION_SPECS[language].label} code editor`,
+          ariaLabel: `${languageLabel ?? LANGUAGE_EXECUTION_SPECS[language].label} code editor`,
         }}
       />
     </div>

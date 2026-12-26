@@ -1,0 +1,53 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      '@live-codes/clang-wasm':
+        specifier: latest
+        version: 0.3.0
+
+packages:
+
+  '@bjorn3/browser_wasi_shim@0.4.2':
+    resolution: {integrity: sha512-/iHkCVUG3VbcbmEHn5iIUpIrh7a7WPiwZ3sHy4HZKZzBdSadwdddYDZAII2zBvQYV0Lfi8naZngPCN7WPHI/hA==}
+
+  '@live-codes/clang-wasm@0.3.0':
+    resolution: {integrity: sha512-huXYRvmE1hwZfykw71W9/5N0Yz0yFhOPreg5cZaWGp29IY+v4w04vXUpXPPJxUftnNF41DzPG4LgoWGFeSxV9g==}
+    engines: {node: '>=20'}
+    hasBin: true
+
+  '@wasm-idle/core@1.8.0':
+    resolution: {integrity: sha512-h58/RD0p2raWvGLv+w4VIrU9PieWL0zjYVsnp6+sNkmpvQYf8vUwMQFmB28gLlpqJpKOWaLZwOfilFnPOXsEkQ==}
+
+  '@wasm-idle/llvm-core@1.8.0':
+    resolution: {integrity: sha512-oACBjYAdCETZWYkWbelqTgYVyVK+F/feJq0LkGPOlVS2psGRI4t1NVo8wIgcWj+5EbZBRQl65Xl7ogP9PQp5JA==}
+
+  fflate@0.8.3:
+    resolution: {integrity: sha512-tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA==}
+
+snapshots:
+
+  '@bjorn3/browser_wasi_shim@0.4.2': {}
+
+  '@live-codes/clang-wasm@0.3.0':
+    dependencies:
+      '@bjorn3/browser_wasi_shim': 0.4.2
+      '@wasm-idle/llvm-core': 1.8.0
+
+  '@wasm-idle/core@1.8.0':
+    dependencies:
+      fflate: 0.8.3
+
+  '@wasm-idle/llvm-core@1.8.0':
+    dependencies:
+      '@bjorn3/browser_wasi_shim': 0.4.2
+      '@wasm-idle/core': 1.8.0
+      fflate: 0.8.3
+
+  fflate@0.8.3: {}

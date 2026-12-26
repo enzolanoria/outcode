@@ -1,4 +1,4 @@
-import { resolveAllowedRealtimeOrigins } from "@outcode/realtime-contracts/tickets";
+import { isAllowedDeploymentOrigin } from "@/config/deployment";
 import { getPrisma } from "@/lib/db";
 import {
   deleteAuthorizedDraft,
@@ -27,13 +27,7 @@ function jsonResponse(body: unknown, status: number, extraHeaders?: Record<strin
 }
 
 function isAllowedRequestOrigin(request: Request): boolean {
-  const origin = request.headers.get("origin");
-  if (!origin) return false;
-  const allowed = resolveAllowedRealtimeOrigins({
-    baseUrl: process.env.BETTER_AUTH_URL,
-    configuredOrigins: process.env.REALTIME_ALLOWED_ORIGINS,
-  });
-  return allowed.includes(origin);
+  return isAllowedDeploymentOrigin(request.headers.get("origin"));
 }
 
 export async function GET(request: Request) {

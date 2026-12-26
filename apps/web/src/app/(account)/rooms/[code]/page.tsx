@@ -5,6 +5,7 @@ import { RoomInvitePreviewCard } from "@/components/rooms/room-invite-preview";
 import { RoomLobby } from "@/components/rooms/room-lobby";
 import { formatRetryMessage, getRoomModeMeta } from "@/components/rooms/room-helpers";
 import { ButtonLink, Container, Eyebrow } from "@/components/ui/primitives";
+import { isMultiplayerEnabled } from "@/config/deployment";
 import { isValidRoomCode, normalizeRoomCode } from "@/config/rooms";
 import { getPrisma } from "@/lib/db";
 import { resolveCompetitiveExecutionAvailability } from "@/lib/execution/engine";
@@ -54,6 +55,16 @@ function RoomStateNotice({
 
 export default async function RoomPage({ params }: { params: Promise<{ code: string }> }) {
   const profile = await requireProfile();
+  if (!isMultiplayerEnabled()) {
+    return (
+      <RoomStateNotice
+        eyebrow="LAN multiplayer"
+        title="Rooms are hosted on the local LAN server."
+        message="Multiplayer lobbies are not served from Online Practice. Generate a one-time LAN code and open the room on the local HTTPS LAN host."
+        icon={Lock}
+      />
+    );
+  }
   const { code: rawCode } = await params;
   const code = normalizeRoomCode(rawCode);
 

@@ -1,0 +1,50 @@
+# Outcode LAN Multiplayer — Single-Port HTTPS Reverse Proxy (₱0 Let's Encrypt DNS-01)
+#
+# Copy to `infra/lan/Caddyfile` (gitignored if you customize secrets; keep tokens in env vars!).
+# Requires a Caddy binary built with the `caddy-dns/duckdns` (or `caddy-dns/desec`) plugin.
+#
+# Why this gives real browser-trusted HTTPS on private Wi-Fi at ₱0:
+#   - Your DuckDNS subdomain (e.g. `outcode-lan.duckdns.org`) has an `A` record pointing strictly
+#     to your PC's private RFC 1918 LAN IP (`192.168.x.x`), so your PC is NEVER exposed to the internet.
+#   - Let's Encrypt verifies domain ownership via DNS-01 TXT record (zero inbound port 80/443 required).
+#   - Caddy listens on a single LAN HTTPS port (e.g. `3443`) and proxies to loopback-only services:
+#       /socket.io/* -> 127.0.0.1:4001 (@outcode/realtime, WebSocket upgrades preserved)
+#       /*           -> 127.0.0.1:3000 (@outcode/web)
+
+{
+	auto_https disable_redirects
+	admin off
+}
+
+https://{$LAN_HOSTNAME}:{$LAN_HTTPS_PORT} {
+	tls {
+		dns duckdns {env.DUCKDNS_TOKEN}
+		# Alternative (deSEC free *.dedyn.io):
+		# dns desec {
+		# 	token {env.DESEC_TOKEN}
+		# }
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	@realtime path /socket.io/*
+	handle @realtime {
+		reverse_proxy 127.0.0.1:4001 {
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto https
+		}
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:3000 {
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto https
+		}
+	}
+}

@@ -1,0 +1,257 @@
+/* Phase 07.5A — SINGULARITY Cinematic Logo Reveal */
+
+:root {
+  --singularity-brand-ink: #faeedd;
+}
+
+:root[data-theme="light"] {
+  --singularity-brand-ink: #351321;
+}
+
+/* Lock scrolling while Singularity covers the viewport; release on reveal/done/skip. */
+html[data-singularity="active"],
+html[data-singularity="playing"] {
+  overflow: hidden;
+}
+
+/* Pre-hydration cover prevents landing-page flash before SingularityIntro mounts. */
+html[data-singularity="active"]::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: var(--color-base);
+  pointer-events: none;
+}
+
+/* Hold hero entrance animations until Stage 6 (Reality Expansion) triggers reveal. */
+html[data-singularity="active"] .hero-copy h1 span,
+html[data-singularity="active"] .hero-copy p,
+html[data-singularity="active"] .hero-copy .hero-actions,
+html[data-singularity="playing"] .hero-copy h1 span,
+html[data-singularity="playing"] .hero-copy p,
+html[data-singularity="playing"] .hero-copy .hero-actions {
+  animation: none;
+  opacity: 0;
+  transform: translateY(18px);
+}
+
+html[data-singularity="playing"] .hero {
+  transform: scale(0.985);
+}
+
+html[data-singularity="revealing"] .hero {
+  transform: scale(1);
+  transition: transform 0.72s var(--ease-out);
+}
+
+.singularity-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  overflow: hidden;
+  pointer-events: auto;
+  user-select: none;
+}
+
+.singularity-overlay[data-stage="expand"] {
+  pointer-events: none;
+}
+
+.singularity-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.singularity-backdrop-fill {
+  fill: var(--color-base);
+}
+
+.singularity-portal-rim {
+  stroke: var(--color-accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.singularity-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.singularity-stage {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding-inline: clamp(16px, 5vw, 56px);
+  perspective: 1100px;
+  pointer-events: none;
+}
+
+.singularity-lockup {
+  position: relative;
+  width: min(88vw, 640px);
+  aspect-ratio: 1360 / 386;
+  transform-style: preserve-3d;
+  will-change: transform, opacity;
+}
+
+.singularity-symbol-plane,
+.singularity-wordmark-plane {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.singularity-layer-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  transform-style: preserve-3d;
+  will-change: transform, opacity;
+}
+
+.singularity-accent-fill {
+  fill: var(--color-accent);
+}
+
+.singularity-brand-ink-fill {
+  fill: var(--singularity-brand-ink);
+}
+
+/* Each letter clips the exact slanted glyph from the authentic outcode-logo.png artwork. */
+.singularity-glyph-fill {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  background-color: var(--singularity-brand-ink);
+  mask-image: url("/branding/outcode-logo.png");
+  mask-repeat: no-repeat;
+  mask-size: 159.7059% 187.5648%;
+  mask-position: 51.7241% 53.2544%;
+  -webkit-mask-image: url("/branding/outcode-logo.png");
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-size: 159.7059% 187.5648%;
+  -webkit-mask-position: 51.7241% 53.2544%;
+  will-change: transform, opacity;
+}
+
+/* Lightweight GPU-composited fallback for lower-performance devices. */
+.singularity-lite-field {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  perspective: 900px;
+  pointer-events: none;
+}
+
+.singularity-lite-ring {
+  position: absolute;
+  border-radius: 50%;
+  border: 1.5px solid var(--color-accent);
+  will-change: transform, opacity;
+}
+
+.singularity-lite-ring-outer {
+  width: min(56vw, 340px);
+  aspect-ratio: 1;
+  border-color: var(--color-border);
+  animation: singularity-lite-collapse 1.32s cubic-bezier(0.55, 0, 1, 0.45) forwards;
+}
+
+.singularity-lite-ring-inner {
+  width: min(36vw, 210px);
+  aspect-ratio: 1;
+  animation: singularity-lite-collapse 1.18s 0.1s cubic-bezier(0.55, 0, 1, 0.45) forwards;
+}
+
+.singularity-lite-core {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  opacity: 0;
+  animation: singularity-lite-pulse 0.42s 1.2s ease-out forwards;
+}
+
+@keyframes singularity-lite-collapse {
+  0% {
+    opacity: 0;
+    transform: rotateX(58deg) rotateZ(-20deg) scale(1.25);
+  }
+  25% {
+    opacity: 0.72;
+  }
+  100% {
+    opacity: 0;
+    transform: rotateX(72deg) rotateZ(120deg) scale(0.04);
+  }
+}
+
+@keyframes singularity-lite-pulse {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.4);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+}
+
+/* Keyboard-only skip button (visually hidden unless focused). */
+.singularity-skip {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 96;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  border: 1px solid var(--color-border);
+  font: 600 0.8125rem var(--font-mono);
+  letter-spacing: 0.04em;
+  opacity: 0;
+  transform: translateY(140%);
+}
+
+.singularity-skip:focus-visible {
+  opacity: 1;
+  transform: none;
+}
+
+@media (max-width: 540px) {
+  .singularity-lockup {
+    width: min(92vw, 360px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-singularity="active"]::before,
+  .singularity-overlay {
+    display: none !important;
+  }
+  html[data-singularity] .hero,
+  html[data-singularity] .hero-copy h1 span,
+  html[data-singularity] .hero-copy p,
+  html[data-singularity] .hero-copy .hero-actions {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
